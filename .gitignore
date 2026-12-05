@@ -1,0 +1,20 @@
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# IDE
+.idea/
+
+# 评测运行产物
+artifacts/
+
+# 原始数据不提交，靠 data/manifest.md 记录快照
+data/raw/*.csv

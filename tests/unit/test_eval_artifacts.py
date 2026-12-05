@@ -1,0 +1,299 @@
+import json
+
+from sqlmate.evaluation.artifacts import RunRecorder, result_hash
+from sqlmate.evaluation.dataset import EvalSample
+from sqlmate.settings import Settings
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=None, llm_model="test-model")
+
+
+def _samples() -> list[EvalSample]:
+    return [
+        EvalSample(
+            id="clear_001",
+            question="订单数",
+            gold_sql="SELECT 1",
+            category="clear",
+            difficulty="simple",
+            tables=("orders",),
+            operators=("count",),
+            split="dev",
+        )
+    ]
+
+
+def _record(ex: bool = True) -> dict:
+    return {
+        "schema_version": 1,
+        "index": 1,
+        "sample": {
+            "id": "clear_001",
+            "question": "订单数",
+            "category": "clear",
+            "difficulty": "simple",
+            "split": "dev",
+            "tables": ["orders"],
+            "operators": ["count"],
+        },
+        "gold": {"sql": "SELECT 1", "result_hash": "abc", "row_count": 1, "truncated": False},
+        "attempts": [
+            {"attempt": 1, "sql": "SELECT 1", "execution_ok": True, "ex": ex, "error_code": None}
+        ],
+        "final": {"sql": "SELECT 1", "ex": ex, "attempt_count": 1, "error_code": None},
+        "attribution": {"label": None, "detail": "", "source": None},
+    }
+
+
+def test_result_hash_ignores_row_order():
+    assert result_hash(["n"], [(1,), (2,)]) == result_hash(["n"], [(2,), (1,)])
+    assert result_hash(["n"], [(1,), (2,)]) != result_hash(["n"], [(1,), (3,)])
+
+
+def test_settings_artifact_defaults():
+    settings = Settings(_env_file=None)
+    assert settings.artifacts_dir.name == "runs"
+    assert settings.save_artifacts is True
+    assert settings.llm_enable_thinking is False
+
+
+def test_run_recorder_uses_settings_artifacts_dir(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    settings = Settings(
+        _env_file=None,
+        llm_model="test-model",
+        artifacts_dir=tmp_path / "runs",
+        llm_enable_thinking=True,
+    )
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        settings=settings,
+    )
+
+    assert recorder.run_dir.parent == tmp_path / "runs"
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert meta["model"]["enable_thinking"] is True
+
+
+def test_run_recorder_writes_all_artifacts(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m0",
+        split="dev",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.record_item(_record(ex=True))
+    recorder.finish(
+        {
+            "total": 1,
+            "ex": 1,
+            "tokens": {
+                "input_tokens": 10,
+                "output_tokens": 2,
+                "total_tokens": 12,
+                "items": 1,
+            },
+        }
+    )
+
+    run_dir = recorder.run_dir
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert meta["status"] == "completed"
+    assert meta["stage"] == "m0"
+    assert meta["model"]["name"] == "test-model"
+    assert meta["dataset"]["sha256"]
+    assert meta["model"].get("api_key") is None
+    assert meta["usage"] == {
+        "input_tokens": 10,
+        "output_tokens": 2,
+        "total_tokens": 12,
+    }
+
+    items = (run_dir / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(items) == 1
+    assert json.loads(items[0])["schema_version"] == 1
+
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["run_id"] == meta["run_id"]
+    assert "无失败样本" in (run_dir / "failures.md").read_text(encoding="utf-8")
+
+
+def test_run_recorder_keeps_usage_none_without_tokens(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.finish(
+        {
+            "total": 0,
+            "ex": 0,
+            "tokens": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "items": 0,
+            },
+        }
+    )
+
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert meta["usage"] == {
+        "input_tokens": None,
+        "output_tokens": None,
+        "total_tokens": None,
+    }
+
+
+def test_run_recorder_records_failure_and_failed_status(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.record_item(_record(ex=False))
+    recorder.finish({"total": 1, "ex": 0})
+
+    failures = (recorder.run_dir / "failures.md").read_text(encoding="utf-8")
+    assert "unattributed (1)" in failures
+    assert "clear_001" in failures
+
+    recorder.fail(RuntimeError("boom"))
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert meta["status"] == "failed"
+    assert "RuntimeError: boom" in meta["error"]
+
+
+def test_run_recorder_failures_md_shows_attribution_evidence(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    record = _record(ex=False)
+    record["final"]["failure_type"] = "semantic"
+    record["attribution"] = {
+        "label": "wrong_table",
+        "failure_type": "semantic",
+        "source": "rule",
+        "detail": "gold 涉及表 ['orders']，预测涉及表 ['customers']",
+        "evidence": {
+            "compare_reason": "结果集内容不一致",
+            "tables": {"gold": ["orders"], "pred": ["customers"]},
+        },
+    }
+    recorder.record_item(record)
+    recorder.finish({"total": 1, "ex": 0})
+
+    failures = (recorder.run_dir / "failures.md").read_text(encoding="utf-8")
+    assert "wrong_table (1)" in failures
+    assert "- failure_type: semantic" in failures
+    assert "- attribution: gold 涉及表" in failures
+    assert '"pred": ["customers"]' in failures
+
+
+def test_run_recorder_failures_md_uses_first_attempt(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    record = _record(ex=False)
+    first_attribution = {
+        "label": "wrong_table",
+        "failure_type": "semantic",
+        "source": "rule",
+        "detail": "首轮选错表",
+        "evidence": {},
+    }
+    record["attempts"] = [
+        {
+            "attempt": 1,
+            "sql": "SELECT 1",
+            "execution_ok": True,
+            "ex": False,
+            "error_code": None,
+            "attribution": first_attribution,
+        },
+        {
+            "attempt": 2,
+            "sql": "SELECT nope",
+            "execution_ok": False,
+            "ex": False,
+            "error_code": "column_not_found",
+            "attribution": {
+                "label": "column_not_found",
+                "failure_type": "execution",
+                "source": "sandbox",
+                "detail": "终态执行失败",
+                "evidence": {},
+            },
+        },
+    ]
+    record["first_attempt"] = record["attempts"][0]
+    record["attribution"] = first_attribution
+    record["final"] = {
+        "sql": "SELECT nope",
+        "ex": False,
+        "attempt_count": 2,
+        "error_code": "column_not_found",
+        "failure_type": "execution",
+    }
+    recorder.record_item(record)
+    recorder.finish({"total": 1, "ex": 0})
+
+    failures = (recorder.run_dir / "failures.md").read_text(encoding="utf-8")
+    assert "wrong_table (1)" in failures
+    assert "- failure_type: semantic" in failures
+    assert "- final_error: column_not_found" in failures
+
+
+def test_run_recorder_failures_md_shows_gold_semantics(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    record = _record(ex=False)
+    record["sample"]["semantics"] = [
+        {"dimension": "amount_basis", "assumption": "金额取 payment_value，不含运费"}
+    ]
+    record["sample"]["expected_error"] = "column_not_found"
+    record["final"]["expected_error_hit"] = False
+    recorder.record_item(record)
+    recorder.finish({"total": 1, "ex": 0})
+
+    failures = (recorder.run_dir / "failures.md").read_text(encoding="utf-8")
+    assert "- gold_semantics:" in failures
+    assert "[amount_basis] 金额取 payment_value，不含运费" in failures
+    assert "- expected_error: column_not_found" in failures
+    assert "- expected_error_hit: False" in failures
