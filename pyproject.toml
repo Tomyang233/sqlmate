@@ -1,0 +1,25 @@
+[project]
+name = "sqlmate"
+version = "0.1.0"
+description = "Olist Text-to-SQL Agent：沙箱执行 + EX 评测"
+requires-python = ">=3.10"
+dependencies = [
+    "langchain>=1.4.10",
+    "langchain-openai>=1.7.4",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.15.0",
+    "sqlglot>=25",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"

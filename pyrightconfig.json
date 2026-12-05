@@ -1,0 +1,18 @@
+{
+  "include": ["sqlmate", "scripts"],
+  "exclude": ["**/.venv", "artifacts", "data", "db"],
+  "pythonVersion": "3.10",
+  "typeCheckingMode": "strict",
+  "venvPath": ".",
+  "venv": ".venv",
+  "reportMissingTypeStubs": false,
+
+  // gold.json 通过 json.loads 读入、LLM 响应由 SDK 返回 Any。
+  // 在评测层为这些动态边界逐字段建模收益低，因此关闭 unknown 系列，
+  // 其余 strict 规则（可选访问、冗余判断、泛型参数、调用签名等）保持开启。
+  "reportUnknownVariableType": false,
+  "reportUnknownMemberType": false,
+  "reportUnknownArgumentType": false,
+  "reportUnknownParameterType": false,
+  "reportUnknownLambdaType": false
+}
