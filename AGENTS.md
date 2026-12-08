@@ -59,8 +59,14 @@ artifacts/runs/    每次评测产物（gitignore）
 
 1. 改代码后先 `uv run pytest`。
 2. 涉及生成/评测的改动，再跑 smoke 评测确认 EX 没退化。
-3. 实验记录写入 `artifacts/runs/`（模型、seed、逐题 SQL、EX、耗时）。
-4. 更新 `docs/status.md` 中的进度与已知问题。
+3. 改裁决层（`compare` / `attribution` / `runner.summarize` / 数据集闸门）后，
+   对改动文件跑一次变异检查，并给新增分支补负向用例：
+   ```bash
+   uv run testteeth run sqlmate/evaluation/compare.py \
+     --pytest-args "tests/unit/test_evaluation_compare.py" --workers 4
+   ```
+4. 实验记录写入 `artifacts/runs/`（模型、seed、逐题 SQL、EX、耗时）。
+5. 更新 `docs/status.md` 中的进度与已知问题。
 
 ## 文档索引
 

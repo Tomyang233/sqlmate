@@ -3,8 +3,8 @@
 运行：
     uv run python -m sqlmate.evaluation.cli
     uv run python -m sqlmate.evaluation.cli --limit 5
-    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json            # 默认 stage=diag（诊断/冒烟）
-    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --stage m0  # 阶段 2 M0 基线需显式传
+    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m0  # 阶段 2 M0 基线
+    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json      # 含 test 时会拒绝，必须显式 --split
     uv run python -m sqlmate.evaluation.cli --no-save
 """
 
@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from ..settings import get_settings
+from .dataset import SPLITS
 from .runner import evaluate_file, summarize
 
 
@@ -26,7 +27,13 @@ def main(argv: list[str] | None = None) -> int:
         default=str(Path(__file__).resolve().parents[2] / "data" / "eval" / "smoke.json"),
         help="gold 样本 JSON 路径",
     )
-    parser.add_argument("--limit", type=int, default=None, help="只跑前 N 条")
+    parser.add_argument("--limit", type=int, default=None, help="只跑前 N 条（split 过滤后截断）")
+    parser.add_argument(
+        "--split",
+        choices=SPLITS,
+        default=None,
+        help="只跑指定切分；dev=阶段基线，test 已封存只在最终版显式传",
+    )
     parser.add_argument(
         "--stage",
         default="diag",
@@ -34,8 +41,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-save", action="store_true", help="不落盘运行产物")
     parser.add_argument("--run-dir", default=None, help="指定产物目录")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="续跑 --run-dir：跳过 items.jsonl 中已完成的样本，汇总仍按全量重算",
+    )
     parser.add_argument("--json", action="store_true", help="只输出 JSON 汇总")
     args = parser.parse_args(argv)
+
+    if args.resume and not args.run_dir:
+        parser.error("--resume 需要配合 --run-dir 指定已有运行目录")
+    if args.resume and args.no_save:
+        parser.error("--resume 不能与 --no-save 同时使用")
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save
@@ -44,9 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     results = evaluate_file(
         args.file,
         limit=args.limit,
+        split=args.split,
         stage=args.stage,
         save=save,
         run_dir=args.run_dir,
+        resume=args.resume,
         on_run_created=created.append,
     )
     summary = summarize(results)

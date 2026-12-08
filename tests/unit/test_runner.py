@@ -1,8 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from sqlmate.agent.generate import Generation
 from sqlmate.evaluation import runner
+from sqlmate.evaluation.artifacts import RunRecorder as RealRunRecorder
 from sqlmate.evaluation.attribution import UNKNOWN_LABEL, Attribution
 from sqlmate.evaluation.dataset import EvalSample, SemanticNote
 from sqlmate.execution.sandbox import SandboxResult
@@ -85,7 +88,7 @@ def _write_dataset(tmp_path: Path, splits: tuple[str, ...]) -> Path:
 
 def test_evaluate_file_forwards_split_and_artifact_options(monkeypatch, tmp_path):
     _patch_pipeline(monkeypatch)
-    path = _write_dataset(tmp_path, splits=("dev", "test"))
+    path = _write_dataset(tmp_path, splits=("dev", "dev"))
     created: list[Path] = []
 
     results = runner.evaluate_file(
@@ -98,10 +101,10 @@ def test_evaluate_file_forwards_split_and_artifact_options(monkeypatch, tmp_path
     )
 
     assert len(results) == 2
-    assert [result.split for result in results] == ["dev", "test"]
+    assert [result.split for result in results] == ["dev", "dev"]
 
     kwargs = FakeRecorder.created_kwargs
-    assert kwargs["split"] == "dev/test"
+    assert kwargs["split"] == "dev"
     assert kwargs["stage"] == "m1"
     assert kwargs["limit"] == 2
     assert kwargs["run_dir"] == "/tmp/custom-run"
@@ -110,6 +113,40 @@ def test_evaluate_file_forwards_split_and_artifact_options(monkeypatch, tmp_path
     assert FakeRecorder.last is not None
     assert len(FakeRecorder.last.records) == 2
     assert FakeRecorder.last.summary["total"] == 2
+
+
+def test_evaluate_file_filters_by_split(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "test", "dev"))
+
+    results = runner.evaluate_file(path, split="dev", save=True)
+
+    assert [result.split for result in results] == ["dev", "dev"]
+    assert FakeRecorder.created_kwargs["split"] == "dev"
+
+
+def test_evaluate_file_rejects_unknown_split(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    with pytest.raises(ValueError, match="未知 split"):
+        runner.evaluate_file(path, split="staging", save=False)
+
+
+def test_evaluate_file_rejects_empty_split(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("test",))
+
+    with pytest.raises(ValueError, match="没有 split=dev"):
+        runner.evaluate_file(path, split="dev", save=False)
+
+
+def test_evaluate_file_rejects_sealed_test_without_split(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "test"))
+
+    with pytest.raises(ValueError, match="封存的 test"):
+        runner.evaluate_file(path, save=False)
 
 
 def test_evaluate_file_skips_recorder_when_save_false(monkeypatch, tmp_path):
@@ -628,3 +665,191 @@ def test_summarize_keeps_first_attempt_after_final_state_changes():
     assert summary["semantic_errors"] == {"wrong_table": 1, "wrong_filter": 1}
     assert summary["attribution"] == {"wrong_table": 1, "wrong_filter": 1}
     assert summary["final_failure_types"] == {"execution": 1}
+
+
+def test_summarize_groups_by_scope():
+    global_item = runner.EvalItem(
+        id="global_1",
+        question="问题",
+        gold_sql="SELECT 1",
+        execution_ok=True,
+        ex=True,
+    )
+    customer_item = runner.EvalItem(
+        id="customer_1",
+        question="问题",
+        gold_sql="SELECT 1",
+        scope="customer",
+        execution_ok=True,
+        ex=False,
+    )
+
+    summary = runner.summarize([global_item, customer_item])
+
+    assert summary["by_scope"] == {
+        "customer": {
+            "total": 1,
+            "execution_ok": 1,
+            "execution_rate": 1.0,
+            "ex": 0,
+            "ex_rate": 0.0,
+        },
+        "global": {
+            "total": 1,
+            "execution_ok": 1,
+            "execution_rate": 1.0,
+            "ex": 1,
+            "ex_rate": 1.0,
+        },
+    }
+
+
+def test_summarize_counts_ambiguous_intent():
+    item = runner.EvalItem(
+        id="ambiguous_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        category="ambiguous",
+        attempts=[
+            _attempt_record(
+                1, ex=False, failure_type="semantic", label="ambiguous_intent"
+            )
+        ],
+    )
+
+    summary = runner.summarize([item])
+
+    assert summary["ambiguous_intent_hits"] == 1
+    assert summary["semantic_errors"] == {"ambiguous_intent": 1}
+
+
+def test_summarize_reports_ex_rate_excluding_llm_errors():
+    ok = runner.EvalItem(
+        id="ok", question="问题", gold_sql="SELECT 1", execution_ok=True, ex=True
+    )
+    failed = runner.EvalItem(
+        id="fail", question="问题", gold_sql="SELECT 1", execution_ok=True
+    )
+    llm = runner.EvalItem(
+        id="llm",
+        question="问题",
+        gold_sql="SELECT 1",
+        error_code="llm_error: TimeoutError",
+    )
+
+    summary = runner.summarize([ok, failed, llm])
+
+    assert summary["llm_errors"] == 1
+    assert summary["ex_rate"] == 0.3333
+    assert summary["ex_rate_excluding_llm_errors"] == 0.5
+
+
+def test_item_from_record_roundtrip():
+    sample = EvalSample(
+        id="clear_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        category="clear",
+        difficulty="simple",
+        split="dev",
+        scope="customer",
+    )
+    item = runner.EvalItem(
+        id="clear_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        category="clear",
+        difficulty="simple",
+        split="dev",
+        scope="customer",
+        execution_ok=True,
+        ex=False,
+        attribution=Attribution(label="wrong_filter", failure_type="semantic"),
+        attempts=[
+            _attempt_record(1, ex=False, failure_type="semantic", label="wrong_filter")
+        ],
+    )
+
+    record = runner._to_record(1, sample, item)
+    restored = runner.item_from_record(record)
+
+    assert restored.scope == "customer"
+    assert restored.category == "clear"
+    assert restored.split == "dev"
+    assert restored.execution_ok is True
+    assert restored.ex is False
+    assert restored.attribution is not None
+    assert restored.attribution.label == "wrong_filter"
+    assert runner.summarize([restored])["semantic_errors"] == {"wrong_filter": 1}
+
+
+def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
+    calls: list[str] = []
+
+    def fake_generate(question, model, customer_unique_id=None):
+        calls.append(question)
+        return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
+
+    _patch_pipeline(monkeypatch)
+    monkeypatch.setattr(runner, "RunRecorder", RealRunRecorder)
+    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    path = _write_dataset(tmp_path, splits=("dev", "dev"))
+    run_dir = tmp_path / "run"
+
+    first = runner.evaluate_file(
+        path, limit=1, split="dev", stage="m0", save=True, run_dir=run_dir
+    )
+    second = runner.evaluate_file(
+        path, split="dev", stage="m0", save=True, run_dir=run_dir, resume=True
+    )
+
+    assert len(first) == 1
+    assert len(second) == 1
+    assert len(calls) == 2
+
+    items = (run_dir / "items.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["index"] for line in items] == [1, 2]
+
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["total"] == 2
+    assert summary["ex"] == 2
+
+
+def test_evaluate_file_resume_rejects_changed_dataset(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    monkeypatch.setattr(runner, "RunRecorder", RealRunRecorder)
+    path = _write_dataset(tmp_path, splits=("dev",))
+    run_dir = tmp_path / "run"
+    runner.evaluate_file(path, split="dev", stage="m0", save=True, run_dir=run_dir)
+
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "clear_002",
+                    "question": "订单数",
+                    "gold_sql": "SELECT 1",
+                    "category": "clear",
+                    "difficulty": "simple",
+                    "tables": [],
+                    "operators": [],
+                    "split": "dev",
+                }
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="不一致"):
+        runner.evaluate_file(
+            path, split="dev", stage="m0", save=True, run_dir=run_dir, resume=True
+        )
+
+
+def test_evaluate_file_resume_requires_run_dir(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    with pytest.raises(ValueError, match="run-dir"):
+        runner.evaluate_file(path, split="dev", stage="m0", save=True, resume=True)

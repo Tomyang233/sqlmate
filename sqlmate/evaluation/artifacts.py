@@ -1,12 +1,13 @@
 """评测运行产物落盘。
 
-每次运行生成一个目录：
+每次运行生成一个目录，并在 runs/ 下维护横向索引：
 
-    artifacts/runs/{run_id}/
+    artifacts/runs/{run_id}/     # 时间_stage_split条数_模型_数据集短哈希
         run.json        # 运行元信息与状态
         items.jsonl     # 逐题记录，追加写
         summary.json    # 汇总指标
         failures.md     # 失败清单，便于人工归因
+    artifacts/runs/index.md      # 所有 run 的 stage / split / EX / 状态索引
 
 设计约束：
 - 只记录可公开的元信息，密钥与 .env 内容绝不落盘；
@@ -34,6 +35,16 @@ from .dataset import EvalSample
 
 SCHEMA_VERSION = 1
 MANIFEST_PATH = PROJECT_ROOT / "data" / "manifest.md"
+
+INDEX_HEADER = """# 运行索引
+
+> 每轮评测结束时自动更新，同一 run_id（续跑）会覆盖原行；仅保留最近一轮的状态。
+> 2026-12-08 之前的目录为旧命名，其 stage 可能沿用历史标签（如 30 条冒烟也标 `m0`），
+> 以 `docs/status.md` 的说明为准。
+> 报告用 `uv run python scripts/report_run.py <run_dir>` 生成。
+
+| run_id | stage | split | 样本数 | 模型 | EX | 执行率 | 状态 | 完成时间 |
+| --- | --- | --- | ---: | --- | ---: | ---: | --- | --- |"""
 
 
 def sha256_file(path: str | Path) -> str:
@@ -95,6 +106,24 @@ def _write_json(path: Path, data: Any) -> None:
         json.dumps(data, ensure_ascii=False, indent=2, default=str),
         encoding="utf-8",
     )
+
+
+def _load_records(path: Path) -> list[dict[str, Any]]:
+    """读取 items.jsonl；中断残留的半行直接停止，保留前面完整记录。"""
+    if not path.exists():
+        return []
+    records: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            break
+        if isinstance(record, dict):
+            records.append(record)
+    return records
 
 
 def _first_attempt(record: dict[str, Any]) -> dict[str, Any] | None:
@@ -188,6 +217,7 @@ class RunRecorder:
         split: str | None = None,
         limit: int | None = None,
         run_dir: str | Path | None = None,
+        resume: bool = False,
         root: str | Path | None = None,
         settings: Settings | None = None,
     ) -> "RunRecorder":
@@ -195,11 +225,19 @@ class RunRecorder:
         dataset = Path(dataset_path)
         dataset_hash = sha256_file(dataset)
         timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
-        base_id = f"{timestamp}_{split or 'all'}_{_slug(_safe_model_name(resolved_settings))}_{dataset_hash[:6]}"
+        # 目录名带上判定条件：时间_stage_split条数_模型_数据集短哈希，便于人工核验
+        base_id = (
+            f"{timestamp}_{_slug(stage)}_{split or 'all'}{len(samples)}_"
+            f"{_slug(_safe_model_name(resolved_settings))}_{dataset_hash[:6]}"
+        )
 
         if run_dir is not None:
             target = Path(run_dir)
             run_id = target.name
+            if not resume and (target / "items.jsonl").exists():
+                raise ValueError(
+                    f"{target} 已有 items.jsonl：续跑请用 --resume，重新评测请换目录"
+                )
         else:
             target_root = Path(root) if root is not None else resolved_settings.artifacts_dir
             target = target_root / base_id
@@ -208,6 +246,29 @@ class RunRecorder:
                 suffix += 1
                 target = target_root / f"{base_id}-{suffix}"
             run_id = target.name
+
+        if resume:
+            meta_path = target / "run.json"
+            if not meta_path.exists():
+                raise ValueError(f"{target} 缺少 run.json，无法续跑")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            expected_hash = (meta.get("dataset") or {}).get("sha256")
+            if expected_hash != dataset_hash:
+                raise ValueError("数据集内容与 run.json 不一致，不能续跑")
+            if meta.get("stage") != stage:
+                raise ValueError(
+                    f"stage 与 run.json 不一致：{meta.get('stage')!r} != {stage!r}"
+                )
+            meta["status"] = "running"
+            meta["finished_at"] = None
+            meta.pop("error", None)
+            meta["dataset"]["sample_count"] = len(samples)
+            meta["dataset"]["split"] = split
+            meta["dataset"]["limit"] = limit
+            recorder = cls(target, meta)
+            recorder.records = _load_records(recorder.items_path)
+            recorder._write_meta()
+            return recorder
 
         target.mkdir(parents=True, exist_ok=True)
         meta = _build_meta(
@@ -254,12 +315,43 @@ class RunRecorder:
         self.meta["status"] = "completed"
         self.meta["finished_at"] = _iso_now()
         self._write_meta()
+        self._update_index(summary)
 
     def fail(self, exc: BaseException) -> None:
         self.meta["status"] = "failed"
         self.meta["finished_at"] = _iso_now()
         self.meta["error"] = f"{type(exc).__name__}: {exc}"
         self._write_meta()
+        self._update_index({})
+
+    def _update_index(self, summary: dict[str, Any]) -> None:
+        """维护 artifacts/runs/index.md：完成或失败时更新本 run 对应行。"""
+        path = self.run_dir.parent / "index.md"
+        rows: list[str] = []
+        if path.exists():
+            rows = [
+                line
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if line.startswith("| ")
+                and not line.startswith("| --- ")
+                and not line.startswith("| run_id ")
+                and not line.startswith(f"| {self.meta['run_id']} |")
+            ]
+        dataset = self.meta.get("dataset") or {}
+        model = self.meta.get("model") or {}
+        ex_rate = summary.get("ex_rate")
+        execution_rate = summary.get("execution_rate")
+        ex_text = f"{ex_rate * 100:.2f}%" if isinstance(ex_rate, (int, float)) else "—"
+        execution_text = (
+            f"{execution_rate * 100:.2f}%" if isinstance(execution_rate, (int, float)) else "—"
+        )
+        rows.append(
+            f"| {self.meta['run_id']} | {self.meta.get('stage')} | "
+            f"{dataset.get('split') or 'all'} | {dataset.get('sample_count')} | "
+            f"{str(model.get('name')).replace('|', '/')} | {ex_text} | {execution_text} | "
+            f"{self.meta.get('status')} | {self.meta.get('finished_at') or '—'} |"
+        )
+        path.write_text(INDEX_HEADER + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
     def _write_failures(self) -> None:
         failed = [record for record in self.records if not record["final"]["ex"]]
