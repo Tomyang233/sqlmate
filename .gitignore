@@ -21,3 +21,6 @@ data/raw/*.csv
 
 # 城市列归一化后的派生数据，由 scripts/normalize_olist.py 生成
 data/derived/
+
+# 项目打包备份，不进入版本控制
+sqlmate-backup-*.tar.gz

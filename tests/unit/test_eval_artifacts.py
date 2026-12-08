@@ -127,6 +127,81 @@ def test_run_recorder_writes_all_artifacts(tmp_path):
     assert "无失败样本" in (run_dir / "failures.md").read_text(encoding="utf-8")
 
 
+def test_run_id_includes_stage_split_and_sample_count(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m0",
+        split="dev",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+
+    parts = recorder.run_dir.name.split("_")
+    assert parts[1] == "m0"
+    assert parts[2] == "dev1"
+    assert parts[3] == "test-model"
+    assert len(parts[4]) == 6
+
+
+def test_run_id_uses_all_when_split_missing(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+
+    assert "_diag_all1_" in recorder.run_dir.name
+
+
+def test_run_index_lists_completed_run(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m0",
+        split="dev",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.finish(
+        {"total": 1, "ex": 1, "ex_rate": 1.0, "execution_rate": 1.0}
+    )
+
+    index = (tmp_path / "runs" / "index.md").read_text(encoding="utf-8")
+    assert recorder.meta["run_id"] in index
+    assert "| m0 | dev | 1 | test-model | 100.00% | 100.00% | completed |" in index
+
+
+def test_run_index_replaces_row_on_resume_and_marks_failure(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m0",
+        split="dev",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.finish({"total": 1, "ex": 1, "ex_rate": 1.0, "execution_rate": 1.0})
+    recorder.fail(RuntimeError("boom"))
+
+    index = (tmp_path / "runs" / "index.md").read_text(encoding="utf-8")
+    assert index.count(recorder.meta["run_id"]) == 1
+    assert "| failed |" in index
+
+
 def test_run_recorder_keeps_usage_none_without_tokens(tmp_path):
     dataset = tmp_path / "gold.json"
     dataset.write_text("[]", encoding="utf-8")

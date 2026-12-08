@@ -1871,6 +1871,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
+    { name = "testteeth" },
 ]
 
 [package.metadata]
@@ -1883,7 +1884,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
+dev = [
+    { name = "pytest", specifier = ">=8" },
+    { name = "testteeth", specifier = ">=0.2.0" },
+]
 
 [[package]]
 name = "tenacity"
@@ -1892,6 +1896,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/82/9e/497c1c8ebe5a5b5d1d4a7511aea22c0bb1a97e3170d98abdef0e1b34265a/tenacity-9.2.1.tar.gz", hash = "sha256:a606b5c808d0cded4a359d5b9932d867ff2a6a6b64d37350260fd01bbdf83839", size = 58261, upload-time = "2026-10-07T12:13:01.633Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d6/26/1ff2b0721ac66a3ec5b1402b333110b352ab0a8724052ac279a7b82d40c4/tenacity-9.2.1-py3-none-any.whl", hash = "sha256:9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e", size = 32310, upload-time = "2026-10-07T12:13:00.102Z" },
+]
+
+[[package]]
+name = "testteeth"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+    { name = "tomli", marker = "python_full_version < '3.11'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f2/36/6b233448feba91c37e01121c6b4dec9b3587a5fa3b456a24d8ae95b006c5/testteeth-0.2.0.tar.gz", hash = "sha256:fbb883ff45f6c6003587b64c64b962cd0bd682b174b938f9f897815a58190bc5", size = 146591, upload-time = "2026-10-08T09:47:09.388Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/06/da293dd7afc28661f5785422c2c6f0fd8140911e1fc33bcf36722f927d19/testteeth-0.2.0-py3-none-any.whl", hash = "sha256:c7443ac397753d9f6c0f6265a14f3bdbd38f9fbe42ef4c900f2dabe3a5d153a5", size = 78285, upload-time = "2026-10-08T09:47:08.324Z" },
 ]
 
 [[package]]
