@@ -10,7 +10,7 @@ def _fake_evaluate(captured: dict):
         path,
         limit=None,
         *,
-        stage="m0",
+        stage="diag",
         save=None,
         run_dir=None,
         on_run_created=None,
@@ -48,6 +48,15 @@ def test_cli_forwards_arguments(monkeypatch):
         "save": True,
         "run_dir": "/tmp/out",
     }
+
+
+def test_cli_default_stage_is_diag(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert cli.main(["--file", "x.json"]) == 0
+    assert captured["stage"] == "diag"
 
 
 def test_cli_no_save_overrides_settings(monkeypatch, capsys):

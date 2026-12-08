@@ -184,7 +184,7 @@ class RunRecorder:
         *,
         dataset_path: str | Path,
         samples: Sequence[EvalSample],
-        stage: str = "m0",
+        stage: str = "diag",  # diag=诊断/冒烟；阶段基线需显式传 m0/m1/m2/m3
         split: str | None = None,
         limit: int | None = None,
         run_dir: str | Path | None = None,

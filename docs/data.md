@@ -37,6 +37,25 @@
 6. **文件格式**：`order_reviews` 与 `product_category_translation` 是 CRLF，
    翻译表首行带 BOM；COPY 使用 `HEADER true` 可正常处理。
 
+## 编码与城市名规范化
+
+- 9 个原始 CSV 均可按 UTF-8 严格解码；数据库 `server_encoding=UTF8`，
+  排序规则为 `en_US.utf8`。
+- UTF-8 只保证编码正确，不保证值已标准化。城市列存在 NFC/NFD 混用、
+  乱码（`sa£o paulo`）、HTML/URL 实体（`d%26apos%3b`）、州/国家后缀、
+  邮箱误填等问题，同一城市会分裂成多个取值。
+- 导入前由 `scripts/normalize_olist.py` 生成 `data/derived/` 下的城市列规范副本；
+  `data/raw/` 不变。规范化目标：小写 ASCII、无重音，仅保留 `a-z0-9`、
+  空格、撇号、连字符；州代码不在处理范围，保持大写两位。
+- 规则顺序：URL/HTML 实体解码 → 兼容字符映射 → NFKD 去重音 →
+  去州/国家后缀和括号 → 折叠空白 → 小写 → 少量精确别名。
+  `U+00B4`（´）必须在 NFKD 之前映射，否则会分解成空格导致 `d´oeste`
+  无法与 `d'oeste` 合并。
+- 实测基数：customers 4,119 → 4,119；sellers 611 → 587（6 行置 NULL）；
+  geolocation 8,011 → 5,945（4 行置 NULL）；`sao paulo` 合并后 160,721 行。
+- 边界：这是字符级规范化，不是地理主数据标准化。归一化后仍有 539 个
+  邮编前缀对应多个城市，join 前仍需按邮编聚合，不要假设一邮编一城市。
+
 ## 关联关系
 
 ```text
@@ -53,9 +72,13 @@ products.category_name       -> translation.category_name（逻辑关联，无�
 ## 重建数据库
 
 ```bash
+cd /home/yyy/apps/sqlmate
+uv run python scripts/normalize_olist.py   # 生成 data/derived/ 城市列规范副本
 cd db
 docker compose down -v    # 仅在需要重新导入时使用
 docker compose up -d
 ```
 
 初始化脚本只在数据卷为空时执行；修改 `db/init/` 后必须重建数据卷才会生效。
+`db/init/04_roles.sql` 用占位密码创建 `olist_ro`，重建后需把该账号密码同步为
+`.env` 中 `SQLMATE_DSN` 的密码，否则 sandbox 会报 password authentication failed。

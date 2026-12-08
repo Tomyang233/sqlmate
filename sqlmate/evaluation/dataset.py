@@ -9,6 +9,8 @@
 - tables：gold SQL 涉及的表，必须在沙箱白名单内；
 - operators：gold SQL 使用的算子标签；
 - split：dev / test，切分前可省略；
+- scope：global / customer；customer 表示绑定当前登录用户，默认 global；
+- customer_unique_id：scope=customer 时必填，gold 与候选 SQL 都必须包含该身份谓词；
 - ambiguity：仅 ambiguous 样本需要，记录歧义槽位、用户意图与候选 SQL；
 - expected_error：仅 edge 样本需要，取值必须是沙箱可返回的错误码；
 - semantics：gold SQL 的隐含口径，按固定维度记录，作为业务口径层素材；
@@ -23,10 +25,12 @@ from pathlib import Path
 from typing import Any
 
 from ..execution.sandbox import ALLOWED_TABLES, KNOWN_ERROR_CODES
+from .label_check import check_labels
 
 CATEGORIES = ("clear", "ambiguous", "edge")
 DIFFICULTIES = ("simple", "medium", "hard")
 SPLITS = ("dev", "test")
+SCOPES = ("global", "customer")
 
 SEMANTIC_DIMENSIONS = frozenset(
     {
@@ -92,6 +96,8 @@ class EvalSample:
     tables: tuple[str, ...] = ()
     operators: tuple[str, ...] = ()
     split: str | None = None
+    scope: str = "global"
+    customer_unique_id: str | None = None
     expected_error: str | None = None
     ambiguity: Ambiguity | None = None
     semantics: tuple[SemanticNote, ...] = ()
@@ -138,6 +144,38 @@ def _validate_semantics(value: Any, prefix: str) -> list[str]:
             )
         if not _is_non_empty_str(item.get("assumption")):
             issues.append(f"{item_prefix}: assumption 不能为空")
+    return issues
+
+
+def _validate_scope(item: dict[str, Any], prefix: str) -> list[str]:
+    """校验视角与身份绑定契约。"""
+    scope = item.get("scope", "global")
+    if scope not in SCOPES:
+        return [f"{prefix}: scope 必须是 {SCOPES} 之一，实际为 {scope!r}"]
+
+    customer_unique_id = item.get("customer_unique_id")
+    if scope == "global":
+        if customer_unique_id is not None:
+            return [f"{prefix}: scope=global 不应设置 customer_unique_id"]
+        return []
+
+    if not _is_non_empty_str(customer_unique_id):
+        return [f"{prefix}: scope=customer 必须提供非空 customer_unique_id"]
+    bound_id = str(customer_unique_id)
+
+    issues: list[str] = []
+    gold_sql = item.get("gold_sql")
+    if isinstance(gold_sql, str) and bound_id not in gold_sql:
+        issues.append(f"{prefix}: scope=customer 的 gold_sql 必须包含绑定的 customer_unique_id")
+
+    ambiguity = item.get("ambiguity")
+    candidates = ambiguity.get("candidate_sqls") if isinstance(ambiguity, dict) else None
+    if isinstance(candidates, list):
+        missing = [sql for sql in candidates if isinstance(sql, str) and bound_id not in sql]
+        if missing:
+            issues.append(
+                f"{prefix}: scope=customer 的 candidate_sqls 都必须包含绑定的 customer_unique_id"
+            )
     return issues
 
 
@@ -197,6 +235,19 @@ def validate_raw_samples(raw: Any) -> list[str]:
             if unknown:
                 issues.append(f"{prefix}: operators 含未定义标签 {unknown}")
 
+        gold_sql = item.get("gold_sql")
+        if (
+            _is_non_empty_str(gold_sql)
+            and isinstance(tables, list)
+            and all(isinstance(t, str) for t in tables)
+            and isinstance(operators, list)
+            and all(isinstance(o, str) for o in operators)
+        ):
+            # 标签必须与 gold SQL 实际能力精确匹配（不多标、不漏标）
+            issues.extend(check_labels(prefix, gold_sql, tables, operators))
+
+        issues.extend(_validate_scope(item, prefix))
+
         ambiguity = item.get("ambiguity")
         expected_error = item.get("expected_error")
 
@@ -255,6 +306,8 @@ def parse_sample(raw: dict[str, Any]) -> EvalSample:
         tables=tuple(raw.get("tables", [])),
         operators=tuple(raw.get("operators", [])),
         split=raw.get("split"),
+        scope=raw.get("scope", "global"),
+        customer_unique_id=raw.get("customer_unique_id"),
         expected_error=raw.get("expected_error"),
         ambiguity=ambiguity,
         semantics=tuple(

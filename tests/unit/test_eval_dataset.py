@@ -2,11 +2,18 @@ from pathlib import Path
 
 import pytest
 
-from sqlmate.evaluation.dataset import DatasetError, load_samples, validate_raw_samples
+from sqlmate.evaluation.dataset import (
+    DatasetError,
+    load_samples,
+    parse_sample,
+    validate_raw_samples,
+)
 from sqlmate.evaluation.runner import EvalItem, summarize
 
 SMOKE_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "smoke.json"
 GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"
+
+CUSTOMER_UNIQUE_ID = "861eff4718e2c1e5e0f9a4f0b9a1c1e5"
 
 
 def _clear_sample(**overrides):
@@ -25,6 +32,86 @@ def _clear_sample(**overrides):
 
 def test_minimal_clear_sample_passes():
     assert validate_raw_samples([_clear_sample()]) == []
+
+
+def _customer_sample(**overrides):
+    sample = {
+        "id": "clear_101",
+        "question": "我最近一单用的什么支付方式？",
+        "gold_sql": (
+            "SELECT p.payment_type FROM order_payments p "
+            "JOIN orders o ON o.order_id = p.order_id "
+            "JOIN customers c ON c.customer_id = o.customer_id "
+            f"WHERE c.customer_unique_id = '{CUSTOMER_UNIQUE_ID}' "
+            "ORDER BY o.order_purchase_timestamp DESC LIMIT 1"
+        ),
+        "category": "clear",
+        "difficulty": "simple",
+        "tables": ["order_payments", "orders", "customers"],
+        "operators": ["join", "order_limit"],
+        "scope": "customer",
+        "customer_unique_id": CUSTOMER_UNIQUE_ID,
+    }
+    sample.update(overrides)
+    return sample
+
+
+def test_customer_scope_accepts_bound_identity():
+    assert validate_raw_samples([_customer_sample()]) == []
+
+
+def test_customer_scope_requires_customer_unique_id():
+    sample = _customer_sample()
+    del sample["customer_unique_id"]
+    issues = validate_raw_samples([sample])
+    assert any("必须提供非空 customer_unique_id" in issue for issue in issues)
+
+
+def test_global_scope_rejects_customer_unique_id():
+    issues = validate_raw_samples([_clear_sample(customer_unique_id=CUSTOMER_UNIQUE_ID)])
+    assert any("scope=global 不应设置 customer_unique_id" in issue for issue in issues)
+
+
+def test_unknown_scope_rejected():
+    issues = validate_raw_samples([_clear_sample(scope="tenant")])
+    assert any("scope 必须是" in issue for issue in issues)
+
+
+def test_customer_scope_requires_identity_in_gold_sql():
+    sample = _customer_sample(gold_sql="SELECT count(*) AS n FROM orders")
+    issues = validate_raw_samples([sample])
+    assert any("gold_sql 必须包含绑定的 customer_unique_id" in issue for issue in issues)
+
+
+def test_customer_scope_requires_identity_in_all_candidates():
+    bound_sql = (
+        "SELECT p.payment_type FROM order_payments p "
+        "JOIN orders o ON o.order_id = p.order_id "
+        "JOIN customers c ON c.customer_id = o.customer_id "
+        f"WHERE c.customer_unique_id = '{CUSTOMER_UNIQUE_ID}' LIMIT 1"
+    )
+    sample = _customer_sample(
+        id="ambiguous_101",
+        category="ambiguous",
+        ambiguity={
+            "slot": "order_scope",
+            "user_intent": "最近一单",
+            "candidate_sqls": [
+                bound_sql,
+                "SELECT payment_type FROM order_payments LIMIT 1",
+            ],
+        },
+        gold_sql=bound_sql,
+    )
+    issues = validate_raw_samples([sample])
+    assert any("candidate_sqls 都必须包含绑定的 customer_unique_id" in issue for issue in issues)
+
+
+def test_parse_sample_carries_scope():
+    sample = parse_sample(_customer_sample())
+    assert sample.scope == "customer"
+    assert sample.customer_unique_id == CUSTOMER_UNIQUE_ID
+    assert parse_sample(_clear_sample()).scope == "global"
 
 
 def test_smoke_file_still_loads():
@@ -158,7 +245,7 @@ def test_semantics_rejects_non_list():
 def test_gold_samples_all_have_semantics():
     samples = load_samples(GOLD_PATH)
 
-    assert len(samples) == 30
+    assert len(samples) >= 30
     assert all(sample.semantics for sample in samples)
     assert {
         note.dimension for sample in samples for note in sample.semantics

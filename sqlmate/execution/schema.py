@@ -34,7 +34,7 @@ TABLES: tuple[Table, ...] = (
             Column("customer_id", "text", "订单级客户标识"),
             Column("customer_unique_id", "text", "真实客户标识，可用于复购分析"),
             Column("customer_zip_code_prefix", "varchar(5)", "邮编前缀"),
-            Column("customer_city", "text", "城市"),
+            Column("customer_city", "text", "城市，已归一化为小写 ASCII、无重音（如 sao paulo）"),
             Column("customer_state", "varchar(2)", "州缩写"),
         ),
     ),
@@ -124,7 +124,7 @@ TABLES: tuple[Table, ...] = (
         columns=(
             Column("seller_id", "text", "卖家标识"),
             Column("seller_zip_code_prefix", "varchar(5)", "邮编前缀"),
-            Column("seller_city", "text", "城市"),
+            Column("seller_city", "text", "城市，已归一化为小写 ASCII、无重音（如 sao paulo）"),
             Column("seller_state", "varchar(2)", "州缩写"),
         ),
     ),
@@ -136,7 +136,7 @@ TABLES: tuple[Table, ...] = (
             Column("geolocation_zip_code_prefix", "varchar(5)", "邮编前缀"),
             Column("geolocation_lat", "double precision", "纬度"),
             Column("geolocation_lng", "double precision", "经度"),
-            Column("geolocation_city", "text", "城市"),
+            Column("geolocation_city", "text", "城市，已归一化为小写 ASCII、无重音（如 sao paulo）"),
             Column("geolocation_state", "varchar(2)", "州缩写"),
         ),
     ),
@@ -156,6 +156,8 @@ SCHEMA_NOTES = """\
 - orders.customer_id 关联 customers.customer_id；统计"客户数"时注意 customer_id 按订单生成，真实客户应使用 customer_unique_id。
 - 金额相关：order_items.price 是商品单价，order_items.freight_value 是运费，order_payments.payment_value 是支付金额。
 - order_reviews 的 review_id 可能对应多个 order_id，统计评价数时按行计数即可。
+- 城市字段已归一化为小写 ASCII、无重音（如 sao paulo）；州缩写保持大写两位（如 SP）。
+  筛选城市时请使用该形式。
 - geolocation 一邮编多行，按邮编聚合后再 join，避免行数膨胀。
 - 时间字段均为 timestamp，可按年/月/日过滤或 date_trunc 聚合。
 """

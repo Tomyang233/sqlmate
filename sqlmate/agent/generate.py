@@ -19,11 +19,22 @@ SYSTEM_PROMPT = """你是 PostgreSQL 专家。请根据给定 schema，把用户
 2. 只使用 schema 中存在的表和字段，不要臆造。
 3. 表名、字段名必须与 schema 完全一致（注意 product_name_lenght 等拼写）。
 4. 需要限制返回行数时使用 LIMIT。
+5. 若提供了当前登录用户，涉及“我的/本人”数据的问题必须用
+   customers.customer_unique_id = '<用户ID>' 限定，只查询该用户自己的数据，
+   不得查询其他用户。
 """
 
 
-def build_user_prompt(question: str) -> str:
-    return f"### Schema\n{render_schema()}\n\n### 问题\n{question}"
+def build_user_prompt(question: str, customer_unique_id: str | None = None) -> str:
+    parts = [f"### Schema\n{render_schema()}"]
+    if customer_unique_id:
+        parts.append(
+            "### 当前登录用户\n"
+            f"customer_unique_id: {customer_unique_id}\n"
+            "只能查询该用户自己的数据。"
+        )
+    parts.append(f"### 问题\n{question}")
+    return "\n\n".join(parts)
 
 
 def extract_sql(text: str) -> str:
@@ -94,8 +105,15 @@ class Generation:
     tokens: dict[str, int] | None = None
 
 
-def generate_sql(question: str, model: Any | None = None) -> Generation:
-    """调用模型生成 SQL，返回清洗后的 SQL 和原始输出。"""
+def generate_sql(
+    question: str,
+    model: Any | None = None,
+    customer_unique_id: str | None = None,
+) -> Generation:
+    """调用模型生成 SQL，返回清洗后的 SQL 和原始输出。
+
+    customer_unique_id 非空时注入当前登录用户身份，用于 scope=customer 样本。
+    """
     if model is None:
         model = create_chat_model(streaming=False, enable_thinking=False)
 
@@ -103,7 +121,7 @@ def generate_sql(question: str, model: Any | None = None) -> Generation:
     response = model.invoke(
         [
             SystemMessage(content=SYSTEM_PROMPT),
-            HumanMessage(content=build_user_prompt(question)),
+            HumanMessage(content=build_user_prompt(question, customer_unique_id)),
         ]
     )
     latency = time.perf_counter() - started

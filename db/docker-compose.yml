@@ -14,6 +14,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../data/raw:/data/raw:ro
+      - ../data/derived:/data/derived:ro
       - ./init:/docker-entrypoint-initdb.d:ro
     command: >
       postgres

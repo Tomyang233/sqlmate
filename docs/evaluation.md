@@ -37,7 +37,7 @@
 | 结果 | 判定 | 标签来源 | 是否计入语义分布 |
 |---|---|---|---|
 | 正确 | 执行成功且 EX=true | 无 | 否 |
-| 执行错误 | 预测 SQL 执行失败 | 沙箱 `error_code` | 否 |
+| 执行错误 | 预测 SQL 执行失败 | 沙箱 `error_code`（见「标签字典 · 执行错误码」） | 否 |
 | 生成错误 | LLM 调用或 SQL 提取失败 | `llm_error:*` | 否 |
 | gold 错误 | gold SQL 执行失败 | `gold_error:*` | 否 |
 | 语义错误 | 执行成功但 EX=false | 规则归因 | 是 |
@@ -138,6 +138,85 @@ ambiguous_intent
 > 与顶层 `attribution` 同步记录首轮归因，`summary.json` 输出 `semantic_errors` 与
 > `unknown_semantic` 计数。
 
+## 标签字典
+
+本节是标签的接口说明：每个标签的取值、触发条件与典型例子。
+枚举的**唯一来源**仍是代码，文档只解释语义；两者冲突时以代码为准。
+
+### 执行错误码
+
+错误码来自 `sqlmate/execution/sandbox.py` 的 `KNOWN_ERROR_CODES`，
+分两层产生：**本地校验**（解析与白名单，不连库）和**数据库执行**（SQLSTATE 映射）。
+逐题产物里 `error_code` 只会取下列值。
+
+| 错误码 | 产生层 | 触发条件 | 典型例子 |
+|---|---|---|---|
+| `empty_sql` | 本地校验 | SQL 为空，或只有空白 / 注释 | `""`、`-- TODO` |
+| `multiple_statements` | 本地校验 | 一次提交多条语句 | `SELECT 1; SELECT 2;` |
+| `not_select` | 本地校验 | 顶层语句不是 `SELECT` / `UNION` / `INTERSECT` / `EXCEPT` | `DELETE FROM orders`、`CREATE TABLE t (id int)` |
+| `table_not_allowed` | 本地校验 | 引用了 9 张白名单之外的表 | `SELECT * FROM pg_user` |
+| `syntax_error` | 本地校验 / 数据库 | SQL 无法解析，或数据库返回 `42601` | `SELECT * FORM orders`、`SELECT FROM` |
+| `table_not_found` | 数据库 `42P01` | 白名单内的表在库中不存在（正常初始化后不会出现） | 仅在库未初始化完整时可达；表名拼写错（如 `order_item`）会先被白名单拦截为 `table_not_allowed` |
+| `column_not_found` | 数据库 `42703` | 列不存在或不在该表上 | `orders.customer_state`（实际在 `customers`）、`lenght` |
+| `ambiguous_column` | 数据库 `42702` | 多表 join 后引用同名列且未加表别名 | `SELECT customer_id FROM orders JOIN order_items ON ...` |
+| `type_mismatch` | 数据库 `42804` | 表达式或列类型不兼容 | `SELECT order_id UNION SELECT order_purchase_timestamp FROM orders` |
+| `undefined_function` | 数据库 `42883` | 使用 PostgreSQL 不存在的函数 | MySQL 风格 `DATE_FORMAT(order_purchase_timestamp, '%Y-%m')` |
+| `grouping_error` | 数据库 `42803` | 非聚合列出现在 SELECT 但不在 `GROUP BY` | `SELECT customer_id, COUNT(*) FROM orders GROUP BY customer_state` |
+| `permission_denied` | 数据库 `42501` | 只读账号权限不足 | `SELECT pg_read_file('/etc/passwd')` |
+| `read_only_violation` | 数据库 `25006` | 只读事务内出现写操作 | 多为兜底；常规写语句会先被 `not_select` 拦截 |
+| `timeout` | 数据库 `57014` | 执行超过 `statement_timeout`（默认 5s） | 对大表做无条件笛卡尔 join |
+| `invalid_input` | 数据库 `22P02` | 文本无法转换为目标类型 | `WHERE order_id = 'abc'` |
+| `invalid_datetime` | 数据库 `22007` / `22008` | 日期时间格式非法或越界 | `WHERE order_purchase_timestamp > '2018-02-30'` |
+| `cardinality_violation` | 数据库 `21000` | 单值上下文的子查询返回多行 | `WHERE price = (SELECT price FROM order_items)` |
+| `execution_error` | 兜底 | 数据库报错但 SQLSTATE 未映射 | 未预期的 SQLSTATE |
+| `connection_error` | 兜底 | 连接失败、DSN 错误或连库超时 | 数据库容器未启动 |
+
+补充约定：
+
+- `truncated` 不是错误码。结果超过行数上限时 `ok=true`、`truncated=true`，
+  只截断不报错；gold 校验会把截断判为不通过。
+- `table_not_allowed` 与 `table_not_found` 的边界是「是否在白名单内」：
+  白名单外的表先被本地拦截，白名单内但库中不存在的表才会走到数据库报错。
+- edge 样本的 `expected_error` 只能取覆盖矩阵内的执行错误码（`column_not_found` /
+  `table_not_allowed` / `syntax_error` / `undefined_function` / `grouping_error` /
+  `ambiguous_column` / `cardinality_violation` / `type_mismatch`），不得取
+  `permission_denied` / `timeout` / `empty_sql` 等环境或策略类码；配额见 `coverage.md` §8。
+
+### 算子标签
+
+算子标签描述的是 **gold SQL 用到了哪些能力**，用于 `summary.json` 的
+`attribution_by_operator` 切片，回答「哪类算子最容易出错」。
+标签写在样本的 `operators` / `tables` 字段，一条样本可打多个标签；
+加载时由 `sqlmate/evaluation/label_check.py` 用 sqlglot AST 从 `gold_sql` 反推实际
+表与算子集合，并与标注做**精确集合比较**（不多标、不漏标），不一致即拒绝加载。
+`date_trunc` 对 `DATE_TRUNC` / `EXTRACT(<时间单位>)` / `TO_CHAR` 一视同仁（"算"
+的口径）；`order_limit` 须 `ORDER BY` 与 `LIMIT` 同时出现；`null_handling` 不含
+`NULLS LAST`。
+
+| 标签 | 含义 | 标注依据 | 例子 |
+|---|---|---|---|
+| `count` | 计数聚合 | 含 `COUNT(...)` | `COUNT(*)`、`COUNT(DISTINCT customer_id)` |
+| `sum` | 求和聚合 | 含 `SUM(...)` | `SUM(price)` |
+| `avg` | 求平均 | 含 `AVG(...)` | `AVG(payment_value)` |
+| `min` | 最小值 | 含 `MIN(...)` | `MIN(order_purchase_timestamp)` |
+| `max` | 最大值 | 含 `MAX(...)` | `MAX(order_approved_at)` |
+| `group_by` | 分组聚合 | 含 `GROUP BY` | `GROUP BY customer_state` |
+| `having` | 分组后过滤 | 含 `HAVING` | `HAVING COUNT(*) > 10` |
+| `join` | 多表连接 | 出现两张及以上表并有连接条件 | `orders JOIN order_items USING (order_id)` |
+| `time_filter` | 时间条件过滤 | `WHERE` 中对时间列做比较 / 区间 / `EXTRACT` | `WHERE order_purchase_timestamp >= '2017-01-01'` |
+| `date_trunc` | 时间粒度化 | 用 `date_trunc`、`EXTRACT` 或 `to_char` 按年月周聚合 | `date_trunc('month', order_purchase_timestamp)` |
+| `order_limit` | 排序后取 TopN | 同时出现 `ORDER BY` 与 `LIMIT` | `ORDER BY total DESC LIMIT 10` |
+| `distinct` | 去重 | 含 `SELECT DISTINCT` 或 `COUNT(DISTINCT ...)` | `SELECT DISTINCT seller_id` |
+| `null_handling` | 显式处理 NULL | 含 `IS NULL` / `COALESCE` / `NULLIF`，或用内外连接决定 NULL 归属 | `COALESCE(product_category_name, 'unknown')` |
+| `subquery` | 子查询或 CTE | 出现嵌套 `SELECT` 或 `WITH` | `WHERE order_id IN (SELECT order_id FROM ...)` |
+| `case_when` | 条件分支 | 含 `CASE WHEN ... THEN ... END` | `CASE WHEN price > 100 THEN 'high' ELSE 'low' END` |
+
+补充约定：
+
+- 标签描述 gold SQL，不描述预测 SQL；不能用预测 SQL 补标或调整标签。
+- `date_trunc` 与 `time_filter` 可以同时出现：前者是粒度化，后者是范围过滤。
+- 分层统计只用于定位优化优先级，不得据此改写题目或 gold SQL。
+
 ## 运行协议
 
 1. 评测前固定 `temperature=0.0`、`seed=42`、`enable_thinking=False`。
@@ -157,13 +236,46 @@ ambiguous_intent
 | `gold_sql` | 是 | 标准答案 SQL，必须可执行 |
 | `category` | 是 | `clear` / `ambiguous` / `edge` |
 | `difficulty` | 否 | `simple` / `medium` / `hard` |
-| `tables` | 否 | gold SQL 涉及的表，必须在沙箱白名单内 |
-| `operators` | 否 | 算子标签，见 `dataset.py` 中的枚举 |
+| `tables` | 是 | gold SQL 实际引用的表（排除 CTE 别名），必须在白名单内，且与 `gold_sql` 精确一致 |
+| `operators` | 是 | 算子标签，见「标签字典 · 算子标签」；加载时与 `gold_sql` 反推集合精确一致 |
 | `split` | 否 | `dev` / `test`，切分前留空 |
+| `scope` | 否 | `global` / `customer`，默认 `global`；`customer` 表示绑定当前登录用户 |
+| `customer_unique_id` | `scope=customer` 必填 | 绑定的真实客户标识；gold 与全部候选 SQL 都必须包含该身份谓词 |
 | `ambiguity` | ambiguous 必填 | `{slot, user_intent, candidate_sqls}`，候选 SQL ≥ 2 且 `gold_sql` 必须是其中之一 |
 | `expected_error` | edge 必填 | 必须是沙箱可返回的错误码 |
 | `semantics` | 是 | gold SQL 的隐含口径，见下节；每条样本至少 1 条 |
 | `notes` | 否 | 易错点等人工备注，不承担口径定义 |
+
+### 本人数据样本契约（`scope=customer`）
+
+`scope=customer` 的样本用于测试“登录后查看自己的订单/支付/评价”类问题，约定：
+
+1. `customer_unique_id` 必须非空，gold SQL 必须包含该身份谓词；
+2. ambiguous 样本的每条候选 SQL 也必须包含该身份谓词，否则不构成合法候选；
+3. 身份由系统注入，不允许模型自行选择或猜测用户；
+4. `scope=global` 的样本不得设置 `customer_unique_id`。
+
+用户口吻但查询全平台数据的问题（如“我想买 X，哪个卖家卖得最好？”）仍用
+`scope=global`，不注入身份；`scope` 描述数据范围，不描述提问者身份。
+
+样本契约与 prompt 级身份注入已接入评测链路：`scope=customer` 时 `runner` 会把
+`customer_unique_id` 注入模型 prompt，并约束只查询该用户自己的数据。登录页、会话身份与
+demo 账号仍在后续阶段实现；生产环境不能只依赖 prompt，需在 SQL 执行层强制租户过滤（如 RLS）。
+
+demo 客户池已筛选完成，落在 `data/eval/demo_customers.json`，共 10 个账号：
+
+- 筛选条件：订单数 ≥ 2、至少 1 个 delivered、至少 1 个带评价、至少 1 个分期订单；
+- 按州、订单数、评分、未签收/取消单分布挑选，覆盖 SP / RJ / PE / MG / PB / SC / PR；
+- 字段 `account` 仅作 demo 展示用别名，绑定与评测一律使用 `customer_unique_id`。
+
+扩充后的评测绑定池在 `data/eval/customer_pool.json`，共 50 个账号（含上述 10 个 demo）：
+
+- 候选总体为满足相同条件的 1,919 个客户；
+- 10 个 demo 强制保留；其余 40 个按州分层、州内按平均评分分层随机抽取（seed=42），
+  并对 canceled / unavailable / open_order / repeat_product / comment 做保底；
+- 新增 40 个客户中 2 单 36 个、3 单 2 个、5 单以上 2 个（为补重复购买/不可用场景），
+  与合格总体接近；demo 的多单/异常场景不计入分布匹配；
+- 每账号带 `tags`，用于把问题绑定到有对应数据的客户（如取消单、未签收、重复购买）。
 
 ### gold 口径备注
 
@@ -219,14 +331,14 @@ uv run python -m sqlmate.evaluation.validate --file data/eval/gold.json
 - 最近结果：EX 10/10，执行通过率 100%
 - 局限：题目偏简单，不能作为 baseline；延迟存在网关侧尖峰
   （单题曾出现 28s / 116s，错误码仍为 ok）
-- 定位：保留为快速回归集，不并入正式 230 条
+- 定位：保留为快速回归集，不并入正式 207 条
 
-## 阶段 1 样例集（进行中）
+## 阶段 1 样例集（已切分）
 
 - 位置：`data/eval/gold.json`
-- 当前规模：30 条（Clear / Ambiguous / Edge 各 10）
-- 校验结果：30/30 通过（可执行、稳定、未截断、歧义候选有分歧）
-- 后续：按 Clear → Ambiguous → Edge 扩到 150 / 50 / 30，最后切分 dev 155 / test 75
+- 当前规模：207 条（Clear 127 / Ambiguous 50 / Edge 30）
+- 校验结果：207/207 通过（可执行、稳定、未截断、歧义候选有分歧）
+- 切分：`scripts/split_eval.py`，seed=42 分层切分，dev 140 / test 67；test 已封存
 
 ## 命令
 
@@ -240,7 +352,7 @@ uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json
 
 | 子集 | 总数 | dev | test | 内容 |
 |---|---|---|---|---|
-| Clear | 150 | 100 | 50 | 无歧义、唯一解 |
+| Clear | 127 | 83 | 44 | 无歧义、唯一解 |
 | Ambiguous | 50 | 35 | 15 | 歧义槽位 + 多候选 |
-| Edge | 30 | 20 | 10 | 预期错误类型 |
-| 合计 | 230 | 155 | 75 | |
+| Edge | 30 | 22 | 8 | 预期错误类型 |
+| 合计 | 207 | 140 | 67 | |

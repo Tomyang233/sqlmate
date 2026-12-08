@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from sqlmate.agent.generate import extract_token_usage, generate_sql
+from sqlmate.agent.generate import build_user_prompt, extract_token_usage, generate_sql
 
 
 class FakeModel:
@@ -8,8 +8,10 @@ class FakeModel:
         self.content = content
         self.usage_metadata = usage_metadata
         self.response_metadata = response_metadata or {}
+        self.messages = []
 
     def invoke(self, messages):
+        self.messages = messages
         return SimpleNamespace(
             content=self.content,
             usage_metadata=self.usage_metadata,
@@ -56,3 +58,24 @@ def test_generate_sql_captures_tokens():
         "output_tokens": 20,
         "total_tokens": 120,
     }
+
+
+def test_build_user_prompt_injects_customer_identity():
+    prompt = build_user_prompt("我的订单有多少？", "abc123")
+
+    assert "### 当前登录用户" in prompt
+    assert "customer_unique_id: abc123" in prompt
+
+
+def test_build_user_prompt_omits_identity_by_default():
+    prompt = build_user_prompt("一共有多少个订单？")
+
+    assert "### 当前登录用户" not in prompt
+
+
+def test_generate_sql_forwards_identity_to_prompt():
+    model = FakeModel("SELECT 1")
+
+    generate_sql("我的订单有多少？", model=model, customer_unique_id="abc123")
+
+    assert "customer_unique_id: abc123" in model.messages[-1].content

@@ -67,7 +67,7 @@
 
 - 日期：2026-12-04
 - 状态：生效（accepted）
-- 重审条件：30/230 条评测显示 Qwen3-32B 在 EX 差距 <2pt 时成本显著更低，
+- 重审条件：30/200 条评测显示 Qwen3-32B 在 EX 差距 <2pt 时成本显著更低，
   或平台模型下线/涨价
 - 背景：平台提供 DeepSeek-V4-Flash、Qwen3-32B、Qwen3-8B、Qwen3-Embedding-8B。
 - 决策：
@@ -125,3 +125,22 @@
   - 标签枚举与优先级以 `sqlmate/evaluation/attribution.py` 为唯一来源。
 - 后果：归因完全可复现、可单测；代价是复杂样本会被归到表面标签或 `unknown_semantic`，
   需要人工走查校准规则，而不是靠模型“猜得更准”。
+
+## D11 推荐/热销类问题用 `scope=global`，不绑定用户身份
+
+- 日期：2026-12-08
+- 状态：生效（accepted）
+- 重审条件：推荐功能需要按用户历史做个性化召回/排序，或 `scope` 语义扩展为“角色 + 数据范围”
+- 背景：Ambiguous 的 `sales_volume` 槽位会出“销量最好”这类题，用户也会为挑选商品而提问。
+  此前文档把 `scope=customer` 称作“用户视角”，容易把“用户口吻”误当成“必须限定本人数据”。
+- 决策：
+  - `scope` 描述数据范围，不描述提问者身份；
+  - 推荐/热销类问题查询全平台，用 `scope=global`，不设置 `customer_unique_id`；
+  - 只有答案必须限定当前登录用户本人数据时才用 `scope=customer`，且 gold 与全部候选
+    SQL 都必须包含身份谓词；
+  - 禁止 `scope=global` 携带一个不起作用的 `customer_unique_id`，校验会直接报错；
+  - 60 条 `scope=customer` 配额不包含推荐类 global 问题，后者走 Clear / Ambiguous 的
+    global 配额。
+- 后果：用户仍可提出推荐类问题，但不会被强行加上本人过滤；若要做个性化推荐，
+  需另立 `scope=customer` 且同时聚合全平台销量的 hard 题，或放到后续 demo；
+  商品召回/排序不进入 200 条 Text-to-SQL EX 评测集。

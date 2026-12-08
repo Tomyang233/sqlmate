@@ -16,6 +16,7 @@ uv run pytest                                # 全部测试
 uv run python -m sqlmate.evaluation.cli     # 跑 smoke 评测（10 条）
 uv run python -m sqlmate.evaluation.cli --limit 3
 uv run python scripts/smoke_llm.py           # 仅验证模型连通性
+uv run python scripts/normalize_olist.py     # 生成 data/derived/ 城市列规范副本
 cd db && docker compose up -d                # 启动 PostgreSQL
 cd db && docker compose ps
 ```
