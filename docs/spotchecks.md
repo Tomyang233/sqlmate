@@ -22,6 +22,7 @@
 | SC-007 | 2026-12-05 | `sqlmate/evaluation/runner.py:174,345` | 轮次编号与 `attempt_count` 只在单轮 happy path 下验证，LLM 失败分支未测 | 已修复 |
 | SC-008 | 2026-12-05 | `sqlmate/evaluation/attribution.py`（`_predicates` / `extract_features` 的 time 扫描 / `_attribute_features`） | `time_predicates` 文本比较把语义等价的时间谓词与无害 `IS NOT NULL` 当差异，`wrong_time_basis` 抢先命中掩盖 `wrong_filter` | 已修复 |
 | SC-009 | 2026-12-05 | `sqlmate/evaluation/attribution.py`（`_table_diff_is_root_cause` / `_attribute_features`） | `wrong_table` 只看表集合是否相同且优先级最高，多 join 做过滤 / 多输出列 / 换金额口径被一概标为 `wrong_table`，掩盖真实根因 | 已修复 |
+| SC-010 | 2026-12-07 | `data/eval/gold.json` 的 `question` 字段 | 普通用户题干直接出现表名、列名和输出别名，把物理存储结构当作用户已知信息，泄露 schema 并削弱业务语义考察 | 待处理 |
 
 ## SC-001 usage 断言覆盖不足
 
@@ -177,7 +178,7 @@ clear 测试样本都没有设置 `expected_error`；设置 `expected_error` 的
 
 **影响**
 
-`semantic_failures`、`attributed_semantic_failures`、`unknown_semantic`、`semantic_errors` 任一统计写错，测试都不会失败，M0 错误分布会直接失真。
+`semantic_failures`、`attributed_semantic_failures`、`unknown_semantic`、`semantic_errors` 任一统计写错，测试都不会失败，诊断冒烟（修复前）错误分布会直接失真。
 
 **处理**
 
@@ -263,7 +264,7 @@ LLM 生成失败分支（`runner.py:174`）完全没有测试，`final.attempt_c
 
 **现象**
 
-M0 人工校准 9 条失败时发现，`clear_008` 与 `clear_009` 被自动归因为 `wrong_time_basis`，但人工核对后真正导致 EX 失败的是 `wrong_filter`（模型多加了 `order_status` 过滤）：
+诊断冒烟人工校准 9 条失败时发现，`clear_008` 与 `clear_009` 被自动归因为 `wrong_time_basis`，但人工核对后真正导致 EX 失败的是 `wrong_filter`（模型多加了 `order_status` 过滤）：
 
 - `clear_008`：预测用 `EXTRACT(YEAR FROM order_purchase_timestamp) = 2017`，gold 用半开区间 `>= '2017-01-01' AND < '2018-01-01'`。两者对 timestamp **语义完全等价**，但 `time_predicates` 文本集合不同，`wrong_time_basis` 抢先命中；
 - `clear_009`：预测多出一个 `order_purchase_timestamp IS NOT NULL`，该列全表近乎非空，对结果无实质影响，但因为列名含 `timestamp` 被算进 `time_predicates`，再次触发 `wrong_time_basis`。
@@ -279,11 +280,11 @@ M0 人工校准 9 条失败时发现，`clear_008` 与 `clear_009` 被自动归�
 
 **影响**
 
-自动分布会**高估 `wrong_time_basis`、低估 `wrong_filter`**。M0 上这一偏差达到 2 条（3→1 / 2→5 中的 2 条），足以改变阶段 3 的优化优先级判断。在修复前，不能直接拿自动 `semantic_errors` 分布决策。
+自动分布会**高估 `wrong_time_basis`、低估 `wrong_filter`**。修复前 run 上这一偏差达到 2 条（3→1 / 2→5 中的 2 条），足以改变阶段 3 的优化优先级判断。在修复前，不能直接拿自动 `semantic_errors` 分布决策。
 
 **处理**
 
-已修复（2026-12-05，M1 验证通过，M0 保留为 before 基线）。实施内容：
+已修复（2026-12-05，修复后 run 验证通过，修复前 run 保留为 before 基线）。实施内容：
 
 1. **时间谓词语义归一化**（新增 `_canonicalize_time_predicates`）：将 `EXTRACT(YEAR FROM col) = YYYY` 与 `col >= 'YYYY-01-01' AND col < '(YYYY+1)-01-01'` 统一归一成 `year:col:YYYY`，归一化后相等即视为无时间谓词差异；
 2. **`IS NULL` / `IS NOT NULL` 归入 `filters`**：`_predicates` 中 `exp.Is` 节点不再进入 `time_predicates`；`extract_features` 的全局 `time_columns` 扫描排除 `exp.Is` 祖先下的列，避免非空列上的无害谓词被当成时间口径差异；
@@ -291,8 +292,8 @@ M0 人工校准 9 条失败时发现，`clear_008` 与 `clear_009` 被自动归�
 
 **验证**
 
-- 单测：新增 3 个最小测试（`test_extract_year_equals_half_open_range_not_time_basis` / `test_different_year_is_still_time_basis` / `test_is_not_null_on_time_column_is_filter_not_time`）+ 9 条 M0 真实 SQL 回归；全量 127 passed，无回归。
-- 端到端 M1 run（`20261205T181900_...`）：`wrong_time_basis` 从 M0 的 3 降至 1（仅剩 `ambiguous_001` 的真实口径差异），`wrong_filter` 从 2 升至 5，与人工校准完全一致；`unknown_semantic` 仍为 0，EX 与分层结果未变（证明仅归因变化、模型输出可复现）。
+- 单测：新增 3 个最小测试（`test_extract_year_equals_half_open_range_not_time_basis` / `test_different_year_is_still_time_basis` / `test_is_not_null_on_time_column_is_filter_not_time`）+ 9 条修复前 run 真实 SQL 回归；全量 127 passed，无回归。
+- 端到端修复后 run（`20261205T181900_...`）：`wrong_time_basis` 从修复前的 3 降至 1（仅剩 `ambiguous_001` 的真实口径差异），`wrong_filter` 从 2 升至 5，与人工校准完全一致；`unknown_semantic` 仍为 0，EX 与分层结果未变（证明仅归因变化、模型输出可复现）。
 
 **复查结论**：修复达成预期，时间谓词的文本差异不再污染高优先级标签，`wrong_filter` 这一真实最大根因浮现。无遗留问题。
 
@@ -306,7 +307,7 @@ M0 人工校准 9 条失败时发现，`clear_008` 与 `clear_009` 被自动归�
 
 **现象**
 
-M0 自动分布把 3 条失败标为 `wrong_table`（`ambiguous_002` / `ambiguous_005` / `ambiguous_006`），但人工核对发现模型**没有选错表**，表集合不同只是表象：
+修复前自动分布把 3 条失败标为 `wrong_table`（`ambiguous_002` / `ambiguous_005` / `ambiguous_006`），但人工核对发现模型**没有选错表**，表集合不同只是表象：
 
 | id | 自动 | 人工根因 | 真实差异 |
 |---|---|---|---|
@@ -320,13 +321,13 @@ M0 自动分布把 3 条失败标为 `wrong_table`（`ambiguous_002` / `ambiguou
 
 **影响**
 
-1. 自动分布**高估 `wrong_table`**（M0 上 3→0），会误导阶段 3 以为要优先做 Schema 检索，但实际模型的表选择能力很强；
+1. 自动分布**高估 `wrong_table`**（修复前 run 上 3→0），会误导阶段 3 以为要优先做 Schema 检索，但实际模型的表选择能力很强；
 2. 真正的根因（filter / shape / 金额口径）被掩盖，错误分布对优化优先级的指导意义下降；
 3. `ambiguous_005` 这种"算对数但多输出两列"的样本是自修复阶段最容易修的（删两列即可），被标成 `wrong_table` 后会误判为"选表错，难修"。
 
 **处理**
 
-已修复（2026-12-05，M1 验证通过，M0 保留为 before 基线）。实施内容：
+已修复（2026-12-05，修复后 run 验证通过，修复前 run 保留为 before 基线）。实施内容：
 
 1. **新增 `_table_diff_is_root_cause(gold, pred)`**：重新定义 `wrong_table` 命中条件——预测缺少 gold 必需的表（结果必然错）→ 根因；预测多表为 gold 超集 → 非根因（降级）；替换表场景下若存在 `aggregate_args` / `projection_columns` 差异 → 非根因（降级），否则才是根因。
 2. **新增 `_effective_join` + `_join_involves`**：表差异判定为非根因时，过滤掉涉及 `gold_only | pred_only` 表的伴随 join 特征，避免换表带来的 join 差异抢先命中 `wrong_join_path`。
@@ -335,16 +336,66 @@ M0 自动分布把 3 条失败标为 `wrong_table`（`ambiguous_002` / `ambiguou
 
 **验证**
 
-- 单测：新增 3 个最小测试（`test_superset_table_downgrades_to_filter` / `test_replaced_table_with_agg_diff_not_wrong_table` / `test_full_replace_without_specific_diff_is_wrong_table`）+ 9 条 M0 真实 SQL 回归；全量 127 passed，既有 111 测试无回归。
-- 端到端 M1 run（`20261205T181900_...`）：`wrong_table` 从 M0 的 3 降至 0，与人工校准完全一致；`unknown_semantic` 仍为 0，EX 与分层结果未变。
+- 单测：新增 3 个最小测试（`test_superset_table_downgrades_to_filter` / `test_replaced_table_with_agg_diff_not_wrong_table` / `test_full_replace_without_specific_diff_is_wrong_table`）+ 9 条修复前 run 真实 SQL 回归；全量 127 passed，既有 111 测试无回归。
+- 端到端修复后 run（`20261205T181900_...`）：`wrong_table` 从修复前的 3 降至 0，与人工校准完全一致；`unknown_semantic` 仍为 0，EX 与分层结果未变。
 - 9 条失败中 7 条与人工校准完全一致，消除了"误导做 Schema 检索"的风险。
 
 **已知局限**
 
-- `ambiguous_005`（多输出 2 列，人工 `wrong_result_shape`）与 `ambiguous_006`（金额口径错，人工 `wrong_column`）在 M1 落到 `wrong_aggregation_grain`：这两条静态可见 `GROUP BY` 差异，规则按优先级归到聚合粒度；人工根因（结果形状 / 金额口径）需要业务语义理解才能精确区分。当前静态规则接受此状态，测试中断言为 `wrong_aggregation_grain` 并注释说明；待阶段 3 引入业务口径层后可精化。
+- `ambiguous_005`（多输出 2 列，人工 `wrong_result_shape`）与 `ambiguous_006`（金额口径错，人工 `wrong_column`）在修复后 run 落到 `wrong_aggregation_grain`：这两条静态可见 `GROUP BY` 差异，规则按优先级归到聚合粒度；人工根因（结果形状 / 金额口径）需要业务语义理解才能精确区分。当前静态规则接受此状态，测试中断言为 `wrong_aggregation_grain` 并注释说明；待阶段 3 引入业务口径层后可精化。
 
 **复查结论**：核心目标达成——`wrong_table` 不再因最粗的表集合特征抢先命中，`wrong_filter` 等真实根因得以浮现，阶段 3 的优化优先级判断不再被误导。标签语义已同步到 `docs/evaluation.md`。
 
 **沉淀规则**
 
 "表集合不同"是结构表象，不等于"选错表"。归因规则不能把优先级最高的标签建立在最粗的结构特征上；多 join 一张表做过滤 / 补列 / 换口径时，应继续判定实际导致结果差异的根因，否则错误分布会系统性误导优化方向。
+
+## SC-010 题干把物理表名 / 列名当作用户已知信息
+
+**位置**：`data/eval/gold.json` 的 `question` 字段，代表性样本为 `clear_039`、`clear_042`、`clear_050`。
+
+**现象**
+
+部分 Clear 题干直接使用物理存储结构或 SQL 输出别名：
+
+- `clear_039`：`统计orders表中的订单总数……返回order_count`；
+- `clear_042`：`使用order_items.price……返回avg_item_price`；
+- `clear_050`：`实际签收时间order_delivered_customer_date非空……不对order_status字段增加筛选`。
+
+普通业务用户只知道“订单”“商品金额”“实际签收时间”等业务概念，不知道数据拆成哪些表、字段如何命名，也不会要求返回某个 SQL 别名。`clear_086` 中的 `delivered` 是存储枚举值而非列名，但也属于同类问题：题干直接暴露了用户通常不可见的物理表示。
+
+**原因**
+
+早期样本为了保证 Clear 的唯一解，把本应记录在 `semantics` 或 gold SQL 中的物理映射直接写进了 `question`。这种做法虽然能降低歧义，却把“自然语言理解 + schema linking”退化成了带有答案提示的 SQL 翻译。
+
+**影响**
+
+1. 题干不符合真实用户视角，演示时容易暴露“为数据库出题”而非“为用户解题”；
+2. 表名、列名直接泄露选表和选列信息，可能高估模型在真实场景下的 EX；
+3. 用物理字段消除歧义，掩盖了金额、时间、粒度、状态和空值等业务口径是否表达清楚的问题；
+4. 输出别名是评测实现细节，不应成为用户问题的一部分。
+
+**改写示例**
+
+改写只移除物理实现提示，保留原有业务口径：
+
+- `clear_039`
+  - 原叙述：`统计orders表中的订单总数，不限制时间或订单状态。返回order_count。`
+  - 建议叙述：`全部订单共有多少笔？不限制下单时间或订单状态。`
+- `clear_042`
+  - 原叙述：`计算全部商品明细的平均单行商品金额，使用order_items.price……返回avg_item_price。`
+  - 建议叙述：`全部商品明细的平均单行商品金额是多少？金额不含运费，每条商品明细等权参与平均，不按订单先汇总，忽略金额缺失的明细，不四舍五入。`
+- `clear_050`
+  - 原叙述：`统计实际签收时间order_delivered_customer_date非空的订单数……不对order_status字段增加筛选。`
+  - 建议叙述：`有多少笔订单已经实际签收？这里只以是否存在实际签收时间为准，不额外筛选订单状态。`
+
+**处理**
+
+2026-12-07 补充问题定义、改写示例和检查规则。当前仅沉淀走查结论，尚未批量修改对应题干（现位于 `gold.json`），因此状态记为 `待处理`；后续改题后必须重新执行字段校验、gold 稳定性校验和 Clear 唯一解复核。
+
+**沉淀规则**
+
+1. 普通 Clear / Ambiguous 的 `question` 只使用业务语言，不出现表名、列名、点分字段、SQL 别名或 SQL 片段；技术用户排错场景除外，但必须在样本备注中说明这是题目的考察目标。
+2. 物理表列映射写入 `gold_sql`，隐含业务口径写入 `semantics`，易错点写入 `notes`，不能靠题干暴露 schema 来替代这些字段。
+3. Clear 的唯一解应通过明确的时间范围、金额口径、统计粒度、订单状态和空值策略保证，而不是通过指定 `orders`、`order_items.price` 等实现细节保证。
+4. 入库前单独走查 `question`：普通用户在不查看数据库的前提下，应能完整理解问题；若删掉表名或列名后口径不完整，应补业务定义，而不是保留 schema 提示。

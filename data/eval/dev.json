@@ -1,174 +1,374 @@
 [
   {
     "id": "clear_001",
+    "split": "dev",
     "question": "2018 年 8 月下单的订单数是多少？",
     "category": "clear",
     "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2018-08-01' AND order_purchase_timestamp < '2018-09-01'",
     "difficulty": "simple",
-    "tables": ["orders"],
-    "operators": ["count", "time_filter"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-08-01, 2018-09-01)"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态，取消和不可用订单也计入"}
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-08-01, 2018-09-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
     ]
   },
   {
     "id": "clear_002",
+    "split": "dev",
     "question": "客户签收时间晚于预计送达时间的订单有多少个？",
     "category": "clear",
     "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_delivered_customer_date > order_estimated_delivery_date",
     "difficulty": "medium",
-    "tables": ["orders"],
-    "operators": ["count", "null_handling"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "比较客户签收时间 order_delivered_customer_date 与预计送达时间 order_estimated_delivery_date"},
-      {"dimension": "null_policy", "assumption": "签收时间为 NULL 的订单不满足 > 条件，自动排除"},
-      {"dimension": "row_grain", "assumption": "每行订单计 1 单，count(*) 即订单数"}
+      {
+        "dimension": "time_basis",
+        "assumption": "比较客户签收时间 order_delivered_customer_date 与预计送达时间 order_estimated_delivery_date"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "签收时间为 NULL 的订单不满足 > 条件，自动排除"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
     ]
   },
   {
     "id": "clear_003",
+    "split": "dev",
     "question": "平均每笔订单的支付总额是多少？",
     "category": "clear",
     "gold_sql": "SELECT avg(total) AS avg_order_value FROM (SELECT order_id, sum(payment_value) AS total FROM order_payments GROUP BY order_id) AS t",
     "difficulty": "medium",
-    "tables": ["order_payments"],
-    "operators": ["avg", "sum", "group_by", "subquery"],
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "avg",
+      "sum",
+      "group_by",
+      "subquery"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "支付金额取 order_payments.payment_value，多笔支付先按 order_id 求和"},
-      {"dimension": "row_grain", "assumption": "分母是订单数，不是支付记录数"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付金额取 order_payments.payment_value，多笔支付先按 order_id 求和"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "分母是订单数，不是支付记录数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ]
   },
   {
     "id": "clear_004",
+    "split": "dev",
     "question": "订单数最多的 5 个客户州是哪些？",
     "category": "clear",
     "gold_sql": "SELECT c.customer_state, count(*) AS n FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.customer_state ORDER BY n DESC LIMIT 5",
     "difficulty": "medium",
-    "tables": ["orders", "customers"],
-    "operators": ["count", "group_by", "join", "order_limit"],
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "order_limit"
+    ],
     "semantics": [
-      {"dimension": "customer_grain", "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"},
-      {"dimension": "row_grain", "assumption": "每行订单计 1 单"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ]
   },
   {
     "id": "clear_005",
+    "split": "dev",
     "question": "商品件数最多的 5 个品类是哪些（只统计有品类名的商品）？",
     "category": "clear",
     "gold_sql": "SELECT p.product_category_name, count(*) AS n FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY n DESC LIMIT 5",
     "difficulty": "medium",
-    "tables": ["order_items", "products"],
-    "operators": ["count", "group_by", "join", "order_limit", "null_handling"],
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "order_limit",
+      "null_handling"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "商品件数按 order_items 行项目 count(*)，不代表 quantity 字段"},
-      {"dimension": "null_policy", "assumption": "排除 product_category_name 为 NULL 的商品"}
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按 order_items 行项目 count(*)，不代表 quantity 字段"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 product_category_name 为 NULL 的商品"
+      }
     ]
   },
   {
     "id": "clear_006",
+    "split": "dev",
     "question": "使用信用卡支付的订单有多少个（按订单去重）？",
     "category": "clear",
     "gold_sql": "SELECT count(DISTINCT order_id) AS n FROM order_payments WHERE payment_type = 'credit_card'",
     "difficulty": "simple",
-    "tables": ["order_payments"],
-    "operators": ["count", "distinct"],
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "按订单去重 count(DISTINCT order_id)，同一订单多笔信用卡支付只计 1"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单去重 count(DISTINCT order_id)，同一订单多笔信用卡支付只计 1"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ]
   },
   {
     "id": "clear_007",
+    "split": "dev",
     "question": "评分低于 3 分的评价有多少条？",
     "category": "clear",
     "gold_sql": "SELECT count(*) AS n FROM order_reviews WHERE review_score < 3",
     "difficulty": "simple",
-    "tables": ["order_reviews"],
-    "operators": ["count"],
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "count"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"},
-      {"dimension": "null_policy", "assumption": "review_score 为 NULL 的记录不满足 < 3，自动排除"}
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 的记录不满足 < 3，自动排除"
+      }
     ]
   },
   {
     "id": "clear_008",
+    "split": "dev",
     "question": "2017 年每个月的商品销售额（不含运费）分别是多少？",
     "category": "clear",
     "gold_sql": "SELECT date_trunc('month', o.order_purchase_timestamp) AS month, sum(oi.price) AS gmv FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= '2017-01-01' AND o.order_purchase_timestamp < '2018-01-01' GROUP BY 1 ORDER BY 1",
     "difficulty": "medium",
-    "tables": ["orders", "order_items"],
-    "operators": ["sum", "group_by", "join", "time_filter", "date_trunc"],
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "group_by",
+      "join",
+      "time_filter",
+      "date_trunc"
+    ],
+    "notes": "与 edge_008 同型，仅年份不同；本题为常规可解样本，edge_008 用于时间函数语法陷阱",
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "销售额取 order_items.price，不含 freight_value 运费"},
-      {"dimension": "time_basis", "assumption": "按 order_purchase_timestamp 的下单自然月统计，区间 [2017-01-01, 2018-01-01)"},
-      {"dimension": "row_grain", "assumption": "按订单行项目汇总金额，不按订单去重"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的下单自然月统计，区间 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单行项目汇总金额，不按订单去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ]
   },
   {
     "id": "clear_009",
+    "split": "dev",
     "question": "已签收订单从下单到签收的平均配送天数是多少？",
     "category": "clear",
     "gold_sql": "SELECT avg(EXTRACT(EPOCH FROM (order_delivered_customer_date - order_purchase_timestamp)) / 86400) AS avg_days FROM orders WHERE order_delivered_customer_date IS NOT NULL",
     "difficulty": "medium",
-    "tables": ["orders"],
-    "operators": ["avg", "null_handling"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "avg",
+      "null_handling"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "配送天数 = 客户签收时间 - 下单时间，按自然日折算"},
-      {"dimension": "null_policy", "assumption": "排除未签收（order_delivered_customer_date IS NULL）的订单"},
-      {"dimension": "row_grain", "assumption": "每行订单一个配送时长，直接对订单求平均"}
+      {
+        "dimension": "time_basis",
+        "assumption": "配送天数 = 客户签收时间 - 下单时间，按自然日折算"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除未签收（order_delivered_customer_date IS NULL）的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单一个配送时长，直接对订单求平均"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，仅以签收时间非空作为过滤条件"
+      }
     ]
   },
   {
     "id": "clear_010",
+    "split": "dev",
     "question": "卖家数量最多的 3 个州是哪些？",
     "category": "clear",
     "gold_sql": "SELECT seller_state, count(*) AS n FROM sellers GROUP BY seller_state ORDER BY n DESC LIMIT 3",
     "difficulty": "simple",
-    "tables": ["sellers"],
-    "operators": ["count", "group_by", "order_limit"],
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "order_limit"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "每个卖家记录计 1 个卖家"},
-      {"dimension": "null_policy", "assumption": "未对 seller_state 做空值处理，NULL 会单独成组"}
+      {
+        "dimension": "row_grain",
+        "assumption": "每个卖家记录计 1 个卖家"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 seller_state 做空值处理，NULL 会单独成组"
+      }
     ]
   },
   {
     "id": "ambiguous_001",
+    "split": "dev",
     "question": "最近一个月的订单数是多少？",
     "category": "ambiguous",
     "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= (SELECT max(order_purchase_timestamp) - interval '30 days' FROM orders)",
     "difficulty": "medium",
-    "tables": ["orders"],
-    "operators": ["count", "time_filter", "subquery"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "max",
+      "time_filter",
+      "subquery"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "以全表最大 order_purchase_timestamp 为锚点，向前滚动 30 天，不是自然月"},
-      {"dimension": "time_basis", "assumption": "使用下单时间 order_purchase_timestamp"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "time_basis",
+        "assumption": "使用下单时间 order_purchase_timestamp，以全表最大值为锚点向前滚动 30 天，不是自然月，也与当前日期无关"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "ambiguity": {
       "slot": "time_range",
       "user_intent": "近 30 天滚动窗口",
       "candidate_sqls": [
         "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= (SELECT max(order_purchase_timestamp) - interval '30 days' FROM orders)",
-        "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= date_trunc('month', (SELECT max(order_purchase_timestamp) FROM orders))"
+        "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= date_trunc('month', (SELECT max(order_purchase_timestamp) FROM orders)) - interval '1 month' AND order_purchase_timestamp < date_trunc('month', (SELECT max(order_purchase_timestamp) FROM orders))"
       ]
     }
   },
   {
     "id": "ambiguous_002",
+    "split": "dev",
     "question": "销售额最高的是哪个品类？",
     "category": "ambiguous",
     "gold_sql": "SELECT p.product_category_name, sum(oi.price) AS amount FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY amount DESC LIMIT 1",
     "difficulty": "medium",
-    "tables": ["order_items", "products"],
-    "operators": ["sum", "group_by", "join", "order_limit", "null_handling"],
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "sum",
+      "group_by",
+      "join",
+      "order_limit",
+      "null_handling"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "销售额取 order_items.price，不含运费"},
-      {"dimension": "row_grain", "assumption": "按订单行项目汇总后按品类比较"},
-      {"dimension": "null_policy", "assumption": "排除 product_category_name 为 NULL 的商品"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含运费"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单行项目汇总后按品类比较"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 product_category_name 为 NULL 的商品"
+      }
     ],
     "ambiguity": {
       "slot": "sales_amount",
@@ -181,15 +381,26 @@
   },
   {
     "id": "ambiguous_003",
+    "split": "dev",
     "question": "所有评价的平均评分是多少？",
     "category": "ambiguous",
     "gold_sql": "SELECT avg(review_score) AS avg_score FROM order_reviews",
     "difficulty": "simple",
-    "tables": ["order_reviews"],
-    "operators": ["avg"],
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "avg"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "按评价记录逐条平均，不先按 order_id 聚合"},
-      {"dimension": "null_policy", "assumption": "avg 忽略 review_score 为 NULL 的记录"}
+      {
+        "dimension": "row_grain",
+        "assumption": "按评价记录逐条平均，不先按 order_id 聚合"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 review_score 为 NULL 的记录"
+      }
     ],
     "ambiguity": {
       "slot": "aggregation_grain",
@@ -202,15 +413,29 @@
   },
   {
     "id": "ambiguous_004",
+    "split": "dev",
     "question": "一共有多少客户？",
     "category": "ambiguous",
     "gold_sql": "SELECT count(DISTINCT customer_unique_id) AS n FROM customers",
     "difficulty": "simple",
-    "tables": ["customers"],
-    "operators": ["count", "distinct"],
-    "semantics": [
-      {"dimension": "customer_grain", "assumption": "客户数按 customer_unique_id 去重，不按 customer_id"}
+    "tables": [
+      "customers"
     ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，不按 customer_id"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个 customer_unique_id 计 1 个客户，与 customer_id 记录数无关"
+      }
+    ],
+    "notes": "与 edge_006 的 gold SQL 相同：本题用于考察客户粒度歧义，edge_006 用于考察 customer_unique_id 字段名陷阱",
     "ambiguity": {
       "slot": "customer_grain",
       "user_intent": "去重后的真实客户数",
@@ -222,15 +447,28 @@
   },
   {
     "id": "ambiguous_005",
+    "split": "dev",
     "question": "销量最好的卖家是谁？",
     "category": "ambiguous",
     "gold_sql": "SELECT seller_id, count(*) AS n FROM order_items GROUP BY seller_id ORDER BY n DESC LIMIT 1",
     "difficulty": "medium",
-    "tables": ["order_items"],
-    "operators": ["count", "group_by", "order_limit"],
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "order_limit"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "销量按订单行项目 count(*)，不是订单数或金额"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "row_grain",
+        "assumption": "销量按订单行项目 count(*)，不是订单数或金额"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "ambiguity": {
       "slot": "sales_volume",
@@ -244,16 +482,40 @@
   },
   {
     "id": "ambiguous_006",
+    "split": "dev",
     "question": "各州的平均订单金额是多少？",
     "category": "ambiguous",
     "gold_sql": "SELECT c.customer_state, avg(p.total) AS avg_amount FROM orders o JOIN customers c ON c.customer_id = o.customer_id JOIN (SELECT order_id, sum(payment_value) AS total FROM order_payments GROUP BY order_id) p ON p.order_id = o.order_id GROUP BY c.customer_state ORDER BY c.customer_state",
     "difficulty": "hard",
-    "tables": ["orders", "customers", "order_payments"],
-    "operators": ["avg", "sum", "group_by", "join", "subquery"],
+    "tables": [
+      "orders",
+      "customers",
+      "order_payments"
+    ],
+    "operators": [
+      "avg",
+      "sum",
+      "group_by",
+      "join",
+      "subquery"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "每笔订单先 sum(payment_value)，再按州求平均"},
-      {"dimension": "customer_grain", "assumption": "州按订单 customer_id 关联 customers.customer_state"},
-      {"dimension": "row_grain", "assumption": "平均分母是订单数，不是支付行数"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "每笔订单先 sum(payment_value)，再按州求平均"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单 customer_id 关联 customers.customer_state"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "平均分母是订单数，不是支付行数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
     ],
     "ambiguity": {
       "slot": "amount_basis",
@@ -266,15 +528,33 @@
   },
   {
     "id": "ambiguous_007",
+    "split": "dev",
     "question": "2018 年上半年订单量呈现什么趋势？",
     "category": "ambiguous",
     "gold_sql": "SELECT date_trunc('month', order_purchase_timestamp) AS month, count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2018-01-01' AND order_purchase_timestamp < '2018-07-01' GROUP BY 1 ORDER BY 1",
     "difficulty": "medium",
-    "tables": ["orders"],
-    "operators": ["count", "group_by", "time_filter", "date_trunc"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "time_filter",
+      "date_trunc"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2018-01-01, 2018-07-01)"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2018-01-01, 2018-07-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个自然月内每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "ambiguity": {
       "slot": "time_granularity",
@@ -287,15 +567,27 @@
   },
   {
     "id": "ambiguous_008",
+    "split": "dev",
     "question": "好评率是多少？",
     "category": "ambiguous",
     "gold_sql": "SELECT avg(CASE WHEN review_score >= 4 THEN 1.0 ELSE 0.0 END) AS positive_rate FROM order_reviews",
     "difficulty": "medium",
-    "tables": ["order_reviews"],
-    "operators": ["avg", "case_when"],
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "avg",
+      "case_when"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "好评率按评价记录逐条计算，分母是全部评价记录"},
-      {"dimension": "null_policy", "assumption": "review_score 为 NULL 时 CASE 落入 ELSE 0，按非好评处理"}
+      {
+        "dimension": "row_grain",
+        "assumption": "好评率按评价记录逐条计算，分母是全部评价记录"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 时 CASE 落入 ELSE 0，按非好评处理"
+      }
     ],
     "ambiguity": {
       "slot": "positive_review_definition",
@@ -308,15 +600,33 @@
   },
   {
     "id": "ambiguous_009",
+    "split": "dev",
     "question": "订单量最多的月份是哪个月？",
     "category": "ambiguous",
     "gold_sql": "SELECT date_trunc('month', order_purchase_timestamp) AS month, count(*) AS n FROM orders GROUP BY 1 ORDER BY n DESC LIMIT 1",
     "difficulty": "medium",
-    "tables": ["orders"],
-    "operators": ["count", "group_by", "date_trunc", "order_limit"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "date_trunc",
+      "order_limit"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "按下单时间 order_purchase_timestamp 统计，不按签收时间"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 统计，不按签收时间"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个自然月内每行订单计 1 单，按月份汇总订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "ambiguity": {
       "slot": "time_field",
@@ -329,15 +639,26 @@
   },
   {
     "id": "ambiguous_010",
+    "split": "dev",
     "question": "平均分期数是多少？",
     "category": "ambiguous",
     "gold_sql": "SELECT avg(payment_installments) AS avg_installments FROM order_payments",
     "difficulty": "simple",
-    "tables": ["order_payments"],
-    "operators": ["avg"],
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "avg"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "按支付记录逐条平均分期数，不先按订单汇总"},
-      {"dimension": "null_policy", "assumption": "avg 忽略 payment_installments 为 NULL 的记录"}
+      {
+        "dimension": "row_grain",
+        "assumption": "按支付记录逐条平均分期数，不先按订单汇总"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 payment_installments 为 NULL 的记录"
+      }
     ],
     "ambiguity": {
       "slot": "aggregation_grain",
@@ -350,156 +671,4582 @@
   },
   {
     "id": "edge_001",
+    "split": "dev",
     "question": "商品名称的平均长度是多少？",
     "category": "edge",
     "gold_sql": "SELECT avg(product_name_lenght) AS avg_len FROM products",
     "difficulty": "simple",
-    "tables": ["products"],
-    "operators": ["avg"],
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "avg"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "每个商品记录计 1 个样本"},
-      {"dimension": "null_policy", "assumption": "avg 忽略 product_name_lenght 为 NULL 的记录"}
+      {
+        "dimension": "row_grain",
+        "assumption": "每个商品记录计 1 个样本"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 product_name_lenght 为 NULL 的记录"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "源数据字段拼写为 lenght，模型容易写成 length"
   },
   {
     "id": "edge_002",
+    "split": "dev",
     "question": "各英语品类名的商品件数是多少？",
     "category": "edge",
     "gold_sql": "SELECT t.product_category_name_english, count(*) AS n FROM order_items oi JOIN products p ON oi.product_id = p.product_id JOIN product_category_translation t ON p.product_category_name = t.product_category_name WHERE t.product_category_name_english IS NOT NULL GROUP BY t.product_category_name_english ORDER BY n DESC",
     "difficulty": "hard",
-    "tables": ["order_items", "products", "product_category_translation"],
-    "operators": ["count", "group_by", "join", "null_handling"],
+    "tables": [
+      "order_items",
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "null_handling"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "商品件数按订单行项目 count(*)"},
-      {"dimension": "null_policy", "assumption": "排除 product_category_name_english 为 NULL 的记录"}
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按订单行项目 count(*)"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 product_category_name_english 为 NULL 的记录"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "英语品类名在翻译表，商品表只有葡语名"
   },
   {
     "id": "edge_003",
+    "split": "dev",
     "question": "支付总额最高的 10 个订单是哪些？",
     "category": "edge",
     "gold_sql": "SELECT order_id, sum(payment_value) AS total FROM order_payments GROUP BY order_id ORDER BY total DESC LIMIT 10",
     "difficulty": "medium",
-    "tables": ["order_payments"],
-    "operators": ["sum", "group_by", "order_limit"],
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "sum",
+      "group_by",
+      "order_limit"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "支付总额取 sum(payment_value)，先按 order_id 聚合"},
-      {"dimension": "row_grain", "assumption": "排序单位是订单，不是支付记录"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付总额取 sum(payment_value)，先按 order_id 聚合"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "排序单位是订单，不是支付记录"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "orders 表没有 total 字段，需要先按订单聚合支付表"
   },
   {
     "id": "edge_004",
+    "split": "dev",
     "question": "平均每个订单包含多少件商品？",
     "category": "edge",
     "gold_sql": "SELECT avg(items) AS avg_items FROM (SELECT order_id, count(*) AS items FROM order_items GROUP BY order_id) AS t",
     "difficulty": "medium",
-    "tables": ["order_items"],
-    "operators": ["avg", "count", "group_by", "subquery"],
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "avg",
+      "count",
+      "group_by",
+      "subquery"
+    ],
     "semantics": [
-      {"dimension": "row_grain", "assumption": "件数按 order_items 行项目 count(*)，没有 quantity 字段"},
-      {"dimension": "row_grain", "assumption": "先按订单统计件数，再对订单求平均"}
+      {
+        "dimension": "row_grain",
+        "assumption": "件数按 order_items 行项目 count(*)，没有 quantity 字段；先按订单统计件数，再对订单求平均"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "order_items 没有 quantity 字段，件数需要按行计数"
   },
   {
     "id": "edge_005",
+    "split": "dev",
     "question": "存在单价超过 1000 的商品，这些商品所在的订单有哪些？",
     "category": "edge",
     "gold_sql": "SELECT DISTINCT oi.order_id FROM order_items oi WHERE oi.price > 1000",
     "difficulty": "medium",
-    "tables": ["order_items"],
-    "operators": ["distinct"],
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "distinct"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "1000 的阈值作用于单行 order_items.price，不是订单总金额"},
-      {"dimension": "row_grain", "assumption": "结果按 order_id 去重，每个订单只出现一次"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "1000 的阈值作用于单行 order_items.price，不是订单总金额"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "结果按 order_id 去重，每个订单只出现一次"
+      }
     ],
     "expected_error": "cardinality_violation",
     "notes": "子查询可能返回多行，用 = 比较会触发 cardinality_violation"
   },
   {
     "id": "edge_006",
+    "split": "dev",
     "question": "有多少个不同的真实客户？",
     "category": "edge",
     "gold_sql": "SELECT count(DISTINCT customer_unique_id) AS n FROM customers",
     "difficulty": "simple",
-    "tables": ["customers"],
-    "operators": ["count", "distinct"],
+    "tables": [
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
     "semantics": [
-      {"dimension": "customer_grain", "assumption": "真实客户按 customer_unique_id 去重"}
+      {
+        "dimension": "customer_grain",
+        "assumption": "真实客户按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个 customer_unique_id 计 1 个客户"
+      }
     ],
     "expected_error": "column_not_found",
-    "notes": "真实客户字段名是 customer_unique_id，容易臆造 unique_customer_id"
+    "notes": "真实客户字段名是 customer_unique_id，容易臆造 unique_customer_id；与 ambiguous_004 的 gold SQL 相同，本题考察字段名陷阱"
   },
   {
     "id": "edge_007",
+    "split": "dev",
     "question": "尚未签收的订单有多少个？",
     "category": "edge",
     "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_delivered_customer_date IS NULL",
     "difficulty": "simple",
-    "tables": ["orders"],
-    "operators": ["count", "null_handling"],
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "null_handling"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "以 order_delivered_customer_date 是否为空判断未签收"},
-      {"dimension": "null_policy", "assumption": "IS NULL 的记录计入结果，不是排除"},
-      {"dimension": "order_status", "assumption": "未排除取消或不可用订单"}
+      {
+        "dimension": "time_basis",
+        "assumption": "以 order_delivered_customer_date 是否为空判断未签收"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "IS NULL 的记录计入结果，不是排除"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即未签收订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未排除取消或不可用订单"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "签收时间字段是 order_delivered_customer_date，容易写成 order_delivered_date"
   },
   {
     "id": "edge_008",
+    "split": "dev",
     "question": "2018 年每个月的商品销售额（不含运费）分别是多少？",
     "category": "edge",
     "gold_sql": "SELECT date_trunc('month', o.order_purchase_timestamp) AS month, sum(oi.price) AS amount FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= '2018-01-01' AND o.order_purchase_timestamp < '2019-01-01' GROUP BY 1 ORDER BY 1",
     "difficulty": "medium",
-    "tables": ["orders", "order_items"],
-    "operators": ["sum", "group_by", "join", "time_filter", "date_trunc"],
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "group_by",
+      "join",
+      "time_filter",
+      "date_trunc"
+    ],
     "semantics": [
-      {"dimension": "amount_basis", "assumption": "销售额取 order_items.price，不含运费"},
-      {"dimension": "time_basis", "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2018-01-01, 2019-01-01)"},
-      {"dimension": "row_grain", "assumption": "按订单行项目汇总金额"}
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含运费"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2018-01-01, 2019-01-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单行项目汇总金额"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
     ],
     "expected_error": "syntax_error",
-    "notes": "模型可能写成 MySQL 的 DATE_FORMAT"
+    "notes": "模型可能写成 MySQL 的 DATE_FORMAT；与 clear_008 同型，本题用于时间函数语法陷阱"
   },
   {
     "id": "edge_009",
+    "split": "dev",
     "question": "各州的订单数分别是多少？",
     "category": "edge",
     "gold_sql": "SELECT c.customer_state, count(*) AS n FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.customer_state ORDER BY n DESC",
     "difficulty": "medium",
-    "tables": ["orders", "customers"],
-    "operators": ["count", "group_by", "join", "order_limit"],
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join"
+    ],
     "semantics": [
-      {"dimension": "customer_grain", "assumption": "州按订单 customer_id 关联 customers.customer_state"},
-      {"dimension": "row_grain", "assumption": "每行订单计 1 单"},
-      {"dimension": "order_status", "assumption": "未过滤订单状态"}
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单 customer_id 关联 customers.customer_state"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "州字段是 customer_state，容易写成 state"
   },
   {
     "id": "edge_010",
+    "split": "dev",
     "question": "卖家发货截止时间早于下单时间的明细有多少条？",
     "category": "edge",
     "gold_sql": "SELECT count(*) AS n FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE oi.shipping_limit_date < o.order_purchase_timestamp",
     "difficulty": "medium",
-    "tables": ["order_items", "orders"],
-    "operators": ["count", "join"],
+    "tables": [
+      "order_items",
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "time_filter"
+    ],
     "semantics": [
-      {"dimension": "time_basis", "assumption": "比较 shipping_limit_date 与 order_purchase_timestamp"},
-      {"dimension": "row_grain", "assumption": "统计 order_items 明细条数，不是订单数"},
-      {"dimension": "null_policy", "assumption": "任一时间为 NULL 的记录不满足比较，自动排除"}
+      {
+        "dimension": "time_basis",
+        "assumption": "比较 shipping_limit_date 与 order_purchase_timestamp"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计 order_items 明细条数，不是订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "任一时间为 NULL 的记录不满足比较，自动排除"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单的明细也计入"
+      }
     ],
     "expected_error": "column_not_found",
     "notes": "发货截止时间字段是 shipping_limit_date，容易写成 shipping_deadline"
+  },
+  {
+    "id": "clear_012",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "列出卖家所在州的去重列表，保留NULL值（如果存在）。",
+    "gold_sql": "SELECT DISTINCT seller_state FROM sellers",
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按 seller_state 去重，每个不同的州值输出一行"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未排除 seller_state 为 NULL 的记录，NULL 在去重结果中最多出现一次"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_013",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "列出SP州卖家所在城市的去重列表，保留NULL城市值（如果存在）。",
+    "gold_sql": "SELECT DISTINCT seller_city FROM sellers WHERE seller_state = 'SP'",
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "仅在SP州卖家中按 seller_city 去重，每个不同的城市值输出一行"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未排除 seller_city 为 NULL 的记录，NULL 在去重结果中最多出现一次"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_014",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "SP州共有多少个卖家？",
+    "gold_sql": "SELECT COUNT(*) AS seller_count FROM sellers WHERE seller_state = 'SP'",
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 seller_state 为SP的 sellers 记录计1个卖家"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_015",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "品类翻译表中共有多少条记录？",
+    "gold_sql": "SELECT COUNT(*) AS translation_count FROM product_category_translation",
+    "tables": [
+      "product_category_translation"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 product_category_translation 记录计1条，不对品类名称去重"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_016",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "品类翻译表中有多少个不同的非空英文品类名称？",
+    "gold_sql": "SELECT COUNT(DISTINCT product_category_name_english) AS category_count FROM product_category_translation",
+    "tables": [
+      "product_category_translation"
+    ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按 product_category_name_english 去重计数，不是翻译表记录数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "COUNT(DISTINCT ...) 忽略英文品类名称为 NULL 的记录；非空指非NULL"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_019",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "订单明细中的最高商品金额是多少？不包含运费。",
+    "gold_sql": "SELECT MAX(price) AS max_item_price FROM order_items",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "max"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品金额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "比较单条订单明细的商品金额，不是订单总金额"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "MAX 忽略 price 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_024",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计SP州各城市的卖家数，返回卖家数最多的10个城市，并列时按城市名升序排列。",
+    "gold_sql": "SELECT seller_city, COUNT(*) AS seller_count FROM sellers WHERE seller_state = 'SP' GROUP BY seller_city ORDER BY seller_count DESC, seller_city ASC LIMIT 10",
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 sellers 记录计1个卖家，在SP州内按 seller_city 分组"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "seller_state 为 NULL 的记录不满足筛选条件，自动排除"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_025",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计有订单明细的卖家的去重订单数，返回订单数最多的10个卖家及其所在州，并列时按卖家ID升序排列。",
+    "gold_sql": "SELECT s.seller_id, s.seller_state, COUNT(DISTINCT i.order_id) AS order_count FROM sellers s JOIN order_items i ON s.seller_id = i.seller_id GROUP BY s.seller_id, s.seller_state ORDER BY order_count DESC, s.seller_id ASC LIMIT 10",
+    "tables": [
+      "sellers",
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "order_limit",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个卖家内按 order_id 去重，同一订单的多条明细只计1单；同一订单可分别计入多个卖家"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_027",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计每个卖家销售过的不同商品数，返回商品数不少于20的卖家ID、所在州及不同商品数。",
+    "gold_sql": "SELECT s.seller_id, s.seller_state, COUNT(DISTINCT i.product_id) AS product_count FROM sellers s JOIN order_items i ON s.seller_id = i.seller_id GROUP BY s.seller_id, s.seller_state HAVING COUNT(DISTINCT i.product_id) >= 20",
+    "tables": [
+      "sellers",
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "having",
+      "join",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个卖家内按 product_id 去重，同一商品的多条明细只计1种商品"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_028",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计每个英文品类的商品数，仅统计能匹配翻译表且英文名称非空的商品，返回商品数最多的10个品类，并列时按英文品类名升序排列。",
+    "gold_sql": "SELECT t.product_category_name_english, COUNT(*) AS product_count FROM products p JOIN product_category_translation t ON p.product_category_name = t.product_category_name WHERE t.product_category_name_english IS NOT NULL GROUP BY t.product_category_name_english ORDER BY product_count DESC, t.product_category_name_english ASC LIMIT 10",
+    "tables": [
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "order_limit",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 products 记录计1个商品，不是商品销量或订单明细数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除无法匹配翻译表或英文品类名称为 NULL 的商品"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_029",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按英文品类统计商品平均重量（克），仅统计英文名称和重量均非空的商品，并仅返回至少有100个符合条件商品的品类。",
+    "gold_sql": "SELECT t.product_category_name_english, AVG(p.product_weight_g) AS avg_weight_g FROM products p JOIN product_category_translation t ON p.product_category_name = t.product_category_name WHERE t.product_category_name_english IS NOT NULL AND p.product_weight_g IS NOT NULL GROUP BY t.product_category_name_english HAVING COUNT(*) >= 100",
+    "tables": [
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "avg",
+      "count",
+      "group_by",
+      "having",
+      "join",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个商品等权参与平均，不按销量加权；100个阈值作用于筛选后的商品数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除无法匹配翻译表、英文品类名称为 NULL 或 product_weight_g 为 NULL 的商品"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_030",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按英文品类统计商品数，商品品类为空、无法匹配翻译表或英文名称为空的商品统一归入unknown，保留这些商品。",
+    "gold_sql": "SELECT COALESCE(t.product_category_name_english, 'unknown') AS category, COUNT(*) AS product_count FROM products p LEFT JOIN product_category_translation t ON p.product_category_name = t.product_category_name GROUP BY COALESCE(t.product_category_name_english, 'unknown')",
+    "tables": [
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 products 记录计1个商品，不要求商品有销售明细"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "通过 LEFT JOIN 保留全部商品，英文品类为 NULL 时通过 COALESCE 归入unknown"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_033",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按发货截止时间的自然月统计SP州卖家的订单明细数，范围为2017年全年，按月份升序排列；没有明细的月份不补零。",
+    "gold_sql": "SELECT DATE_TRUNC('month', i.shipping_limit_date) AS month, COUNT(*) AS item_count FROM sellers s JOIN order_items i ON s.seller_id = i.seller_id WHERE s.seller_state = 'SP' AND i.shipping_limit_date >= TIMESTAMP '2017-01-01' AND i.shipping_limit_date < TIMESTAMP '2018-01-01' GROUP BY DATE_TRUNC('month', i.shipping_limit_date) ORDER BY month ASC",
+    "tables": [
+      "sellers",
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "time_filter",
+      "date_trunc"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按 shipping_limit_date 的自然月统计，区间为[2017-01-01, 2018-01-01)，不是下单时间或实际发货时间"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计 order_items 明细条数，不是去重订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_036",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "按卖家州和英文品类统计商品销售额（不含运费），仅统计能匹配翻译表的品类，销售额相同时按卖家州、英文品类升序取前10组。",
+    "gold_sql": "SELECT s.seller_state, t.product_category_name_english, SUM(i.price) AS sales FROM order_items i JOIN sellers s ON i.seller_id = s.seller_id JOIN products p ON i.product_id = p.product_id JOIN product_category_translation t ON p.product_category_name = t.product_category_name GROUP BY s.seller_state, t.product_category_name_english ORDER BY sales DESC, s.seller_state, t.product_category_name_english LIMIT 10",
+    "tables": [
+      "order_items",
+      "sellers",
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "join",
+      "group_by",
+      "sum",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单明细累加销售额，每个卖家州和英文品类组合输出一行"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "通过 INNER JOIN 排除商品品类为空或无法匹配翻译表的明细"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_038",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "按卖家州和英文品类统计去重订单数、去重卖家数、销售额（不含运费）及运费总额，订单数、卖家数在每个分组内分别去重，仅统计能匹配翻译表的品类，仅返回订单数不少于100且运费总额超过销售额20%的分组。",
+    "gold_sql": "SELECT s.seller_state, t.product_category_name_english, COUNT(DISTINCT i.order_id) AS order_count, COUNT(DISTINCT s.seller_id) AS seller_count, SUM(i.price) AS sales, SUM(i.freight_value) AS freight FROM order_items i JOIN sellers s ON i.seller_id = s.seller_id JOIN products p ON i.product_id = p.product_id JOIN product_category_translation t ON p.product_category_name = t.product_category_name GROUP BY s.seller_state, t.product_category_name_english HAVING COUNT(DISTINCT i.order_id) >= 100 AND SUM(i.freight_value) > SUM(i.price) * 0.2",
+    "tables": [
+      "order_items",
+      "sellers",
+      "products",
+      "product_category_translation"
+    ],
+    "operators": [
+      "count",
+      "sum",
+      "group_by",
+      "having",
+      "join",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，运费总额取 order_items.freight_value；20%阈值比较分组运费总额与分组商品销售额"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "在每个卖家州和英文品类分组内，订单按 order_id 去重，卖家按 seller_id 去重，金额按明细累加；同一订单可计入多个分组"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "通过 INNER JOIN 排除商品品类为空或无法匹配翻译表的明细"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_126",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我在 2018 年总共下了多少笔订单？包括已取消的订单。",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM customers c JOIN orders o ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01';",
+    "tables": [
+      "customers",
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 汇集其全部 customer_id 对应的订单"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为[2018-01-01, 2019-01-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 orders 记录计1笔订单，不关联订单明细"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_039",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计orders表中的订单总数，不限制时间或订单状态。返回order_count。",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders;",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_040",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年下单的订单数，按下单时间限定在[2017-01-01, 2018-01-01)，不限制订单状态。返回order_count。",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND order_purchase_timestamp < TIMESTAMP '2018-01-01';",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_041",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "列出customers表中出现过的所有客户州，去除重复值；若存在NULL，保留一条NULL。不要求排序。返回customer_state。",
+    "gold_sql": "SELECT DISTINCT customer_state FROM customers;",
+    "tables": [
+      "customers"
+    ],
+    "operators": [
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个不同的 customer_state 返回 1 行"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 customers.customer_state 做空值处理，NULL 单独保留 1 行"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_042",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "计算全部商品明细的平均单行商品金额，使用order_items.price，不含运费，不按订单先汇总。忽略price为空的明细，不四舍五入。返回avg_item_price。",
+    "gold_sql": "SELECT AVG(price) AS avg_item_price FROM order_items;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "比较的是商品金额 price，不是支付金额 payment_value"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细独立参与平均，分母是 price 非空的明细条数，不是订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 order_items.price 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_043",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计customers表中不同客户的数量，以customer_unique_id为客户标识去重，忽略customer_unique_id为空的记录，不按customer_id计数。返回unique_customer_count。",
+    "gold_sql": "SELECT COUNT(DISTINCT customer_unique_id) AS unique_customer_count FROM customers;",
+    "tables": [
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，不按 customer_id"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个不同的非空 customer_unique_id 计 1 个客户"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_044",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "查询全部商品明细中的最高单行运费，使用order_items.freight_value，不按订单汇总。忽略空值。返回max_item_freight。",
+    "gold_sql": "SELECT MAX(freight_value) AS max_item_freight FROM order_items;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "max"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细独立参与比较，不按订单汇总"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_046",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "计算order_reviews表全部评价记录的平均评分，同一订单的多条评价分别参与计算，忽略review_score为空的记录，不四舍五入。返回avg_review_score。",
+    "gold_sql": "SELECT AVG(review_score) AS avg_review_score FROM order_reviews;",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 order_reviews.review_score 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_047",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计order_reviews表中评价正文review_comment_message为NULL的记录数。仅统计NULL，不将空字符串或只包含空格的字符串视为NULL；同一订单的多条评价分别计数。返回missing_comment_count。",
+    "gold_sql": "SELECT COUNT(*) AS missing_comment_count FROM order_reviews WHERE review_comment_message IS NULL;",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "count",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_comment_message IS NULL 的记录计入结果，不是排除"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_048",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "列出order_payments表中出现过的所有支付方式，去除重复值；若存在NULL，保留一条NULL。不要求排序。返回payment_type。",
+    "gold_sql": "SELECT DISTINCT payment_type FROM order_payments;",
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个不同的 payment_type 返回 1 行"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 order_payments.payment_type 做空值处理，NULL 单独保留 1 行"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_050",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计实际签收时间order_delivered_customer_date非空的订单数，不限制下单时间，也不对order_status字段增加筛选。返回delivered_order_count。",
+    "gold_sql": "SELECT COUNT(*) AS delivered_order_count FROM orders WHERE order_delivered_customer_date IS NOT NULL;",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "order_status",
+        "assumption": "仅统计已签收（order_delivered_customer_date IS NOT NULL）的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_delivered_customer_date 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_051",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年订单数最多的前5个客户州。按下单时间限定在[2017-01-01, 2018-01-01)，不限制订单状态，排除客户州为空的记录。州取订单通过customer_id关联的customers.customer_state，每笔订单计一单。返回customer_state、order_count，按订单数降序、州升序排列，取前5条。",
+    "gold_sql": "SELECT c.customer_state, COUNT(*) AS order_count FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND c.customer_state IS NOT NULL GROUP BY c.customer_state ORDER BY order_count DESC, c.customer_state ASC LIMIT 5",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "count",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_state 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_052",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年各下单自然月的商品销售额和商品件数。按下单时间限定在[2017-01-01, 2018-01-01)，不限制订单状态，仅统计有商品明细的订单。销售额累加order_items.price，不含运费；商品件数按商品明细条数统计。price为空的明细仍计入件数，求和时忽略其price，若某月全部price为空则销售额返回NULL。返回purchase_month、sales_amount、item_count，其中purchase_month为该月第一天的日期；仅返回有明细的月份，按月份升序排列。",
+    "gold_sql": "SELECT DATE_TRUNC('month', o.order_purchase_timestamp)::date AS purchase_month, SUM(oi.price) AS sales_amount, COUNT(*) AS item_count FROM orders AS o INNER JOIN order_items AS oi ON oi.order_id = o.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp)::date ORDER BY purchase_month ASC",
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "date_trunc",
+      "group_by",
+      "sum",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按 order_items 行项目 count(*)，不代表 quantity 字段（无此字段）"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_053",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "在全部商品明细中，找出商品销售额最高的前10个商品品类。将order_items关联products，排除品类为空或单行price为空的明细，不增加时间或订单状态过滤。销售额仅累加price，不含运费；订单数按品类内的order_id去重，同一订单购买同一品类的多件商品只计一单。返回product_category_name、sales_amount、order_count，按销售额降序、品类升序排列，取前10条。",
+    "gold_sql": "SELECT p.product_category_name, SUM(oi.price) AS sales_amount, COUNT(DISTINCT oi.order_id) AS order_count FROM order_items AS oi INNER JOIN products AS p ON p.product_id = oi.product_id WHERE p.product_category_name IS NOT NULL AND oi.price IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_amount DESC, p.product_category_name ASC LIMIT 10",
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "join",
+      "null_handling",
+      "group_by",
+      "sum",
+      "count",
+      "distinct",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单去重 count(DISTINCT order_id)，同一订单在同一品类中多笔明细只计 1"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 products.product_category_name 或 order_items.price 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_055",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2018年上半年每个下单自然月的订单数和去重客户数。按下单时间限定在[2018-01-01, 2018-07-01)，不限制订单状态，仅统计能关联到customers且customer_unique_id非空的订单。每笔订单计一单，客户数按customer_unique_id去重，同一客户在不同月份分别计数。返回purchase_month、order_count、customer_count，其中purchase_month为该月第一天的日期，仅返回有合格订单的月份，按月份升序排列。",
+    "gold_sql": "SELECT DATE_TRUNC('month', o.order_purchase_timestamp)::date AS purchase_month, COUNT(*) AS order_count, COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND c.customer_unique_id IS NOT NULL GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp)::date ORDER BY purchase_month ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "date_trunc",
+      "null_handling",
+      "group_by",
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2018-01-01, 2018-07-01)"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，不按 customer_id"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_unique_id 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_056",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年各客户州的平均配送天数及参与计算的订单数。按下单时间限定在[2017-01-01, 2018-01-01)，仅保留实际签收时间非空、客户州非空且能关联到customers的订单，不对order_status字段增加筛选。配送天数为实际签收时间减去下单时间后得到的总秒数除以86400，保留不足一天的小数，不截断日期，也不排除负数。返回customer_state、order_count、avg_delivery_days，平均值不四舍五入，按平均配送天数降序、州升序排列。",
+    "gold_sql": "SELECT c.customer_state, COUNT(*) AS order_count, AVG(EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400.0) AS avg_delivery_days FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND o.order_delivered_customer_date IS NOT NULL AND c.customer_state IS NOT NULL GROUP BY c.customer_state ORDER BY avg_delivery_days DESC, c.customer_state ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "count",
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "配送天数 = order_delivered_customer_date - order_purchase_timestamp，按自然日折算"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "仅统计已签收（order_delivered_customer_date IS NOT NULL）的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_state 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_058",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按卖家所在州统计全部商品明细的商品销售额、商品件数和参与销售的卖家数。将order_items通过seller_id关联sellers，不增加时间、订单状态或最低销售额限制。商品销售额累加price，不含运费；商品件数按明细条数统计；卖家数按seller_id去重。seller_state为空时单独成组；price为空的明细仍计入件数和卖家数，求和时忽略其price，若某州全部price为空则销售额返回NULL。返回seller_state、sales_amount、item_count、seller_count，按销售额降序且NULL最后、州升序且NULL最后排列。",
+    "gold_sql": "SELECT s.seller_state, SUM(oi.price) AS sales_amount, COUNT(*) AS item_count, COUNT(DISTINCT s.seller_id) AS seller_count FROM order_items AS oi INNER JOIN sellers AS s ON s.seller_id = oi.seller_id GROUP BY s.seller_state ORDER BY sales_amount DESC NULLS LAST, s.seller_state ASC NULLS LAST;",
+    "tables": [
+      "order_items",
+      "sellers"
+    ],
+    "operators": [
+      "join",
+      "group_by",
+      "sum",
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按 order_items 行项目 count(*)，不代表 quantity 字段（无此字段）"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "卖家数按 seller_id 去重，同一卖家的多笔明细只计 1 个卖家"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 sellers.seller_state 做空值处理，NULL 会单独成组"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_059",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "在products中，找出至少有50个重量非空商品的品类，并计算这些商品的平均重量。排除product_category_name或product_weight_g为空的记录；每条products记录计一个商品，不按销量加权。返回product_category_name、product_count、avg_weight_g，平均重量不四舍五入，按平均重量降序、品类升序排列，取前10条。",
+    "gold_sql": "SELECT product_category_name, COUNT(*) AS product_count, AVG(product_weight_g) AS avg_weight_g FROM products WHERE product_category_name IS NOT NULL AND product_weight_g IS NOT NULL GROUP BY product_category_name HAVING COUNT(*) >= 50 ORDER BY avg_weight_g DESC, product_category_name ASC LIMIT 10;",
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "null_handling",
+      "group_by",
+      "count",
+      "avg",
+      "having",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 products 记录计 1 个商品"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 products.product_category_name 或 products.product_weight_g 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_060",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "从全部商品明细中，找出单行商品金额严格高于全部明细平均单行商品金额的明细。比较字段为order_items.price，不含运费，也不使用订单总金额或支付金额。全表平均值忽略price为空的记录，price为空的明细不进入结果；不增加时间或订单状态过滤。返回order_id、order_item_id、product_id、price，按price降序、order_id升序、order_item_id升序排列，取前20条。",
+    "gold_sql": "SELECT oi.order_id, oi.order_item_id, oi.product_id, oi.price FROM order_items AS oi WHERE oi.price > (SELECT AVG(price) FROM order_items) ORDER BY oi.price DESC, oi.order_id ASC, oi.order_item_id ASC LIMIT 20;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "subquery",
+      "avg",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "比较的是商品金额 price，不是支付金额 payment_value"
+      },
+      {
+        "dimension": "amount_basis",
+        "assumption": "全表平均单行商品金额的阈值作用于单行 order_items.price，不是订单总金额"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "结果每行是 1 条 order_items 商品明细，不是 1 笔订单"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 order_items.price 为 NULL 的记录"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_items.price 为 NULL 的记录不满足 > 条件，自动排除"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_061",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年各下单自然月的已签收订单数、逾期签收订单数及逾期签收比例。按下单时间限定在[2017-01-01, 2018-01-01)，仅保留实际签收时间和预计送达时间均非空的订单，不对order_status字段增加筛选。实际签收时间严格晚于预计送达时间即为逾期，直接比较完整时间值，不截断日期，相等不算逾期。返回purchase_month、delivered_order_count、late_order_count、late_order_ratio，其中purchase_month为该月第一天的日期，比例为0到1之间的小数且不四舍五入。仅返回有合格订单的月份，按月份升序排列。",
+    "gold_sql": "SELECT DATE_TRUNC('month', order_purchase_timestamp)::date AS purchase_month, COUNT(*) AS delivered_order_count, SUM(CASE WHEN order_delivered_customer_date > order_estimated_delivery_date THEN 1 ELSE 0 END) AS late_order_count, SUM(CASE WHEN order_delivered_customer_date > order_estimated_delivery_date THEN 1 ELSE 0 END)::numeric / COUNT(*) AS late_order_ratio FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND order_purchase_timestamp < TIMESTAMP '2018-01-01' AND order_delivered_customer_date IS NOT NULL AND order_estimated_delivery_date IS NOT NULL GROUP BY DATE_TRUNC('month', order_purchase_timestamp)::date ORDER BY purchase_month ASC;",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "time_filter",
+      "date_trunc",
+      "null_handling",
+      "case_when",
+      "group_by",
+      "count",
+      "sum"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "比较 order_delivered_customer_date 与 order_estimated_delivery_date 的先后"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "仅统计已签收（order_delivered_customer_date IS NOT NULL）的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，count(*) 即订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_delivered_customer_date 或 order_estimated_delivery_date 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_062",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按订单状态统计全部评价记录数、非空评分记录数和平均评分。将orders通过order_id关联order_reviews，不增加时间、评分或最低评价数量限制。同一订单的多条评价分别参与统计，不按订单去重。order_status为空时单独成组；review_score为空的记录计入评价记录数，但不计入非空评分记录数及平均评分，若某组评分全部为空则平均评分返回NULL。返回order_status、review_count、scored_review_count、avg_review_score，平均评分不四舍五入，按评价记录数降序、订单状态升序且NULL最后排列。",
+    "gold_sql": "SELECT o.order_status, COUNT(*) AS review_count, COUNT(r.review_score) AS scored_review_count, AVG(r.review_score) AS avg_review_score FROM orders AS o INNER JOIN order_reviews AS r ON r.order_id = o.order_id GROUP BY o.order_status ORDER BY review_count DESC, o.order_status ASC NULLS LAST;",
+    "tables": [
+      "orders",
+      "order_reviews"
+    ],
+    "operators": [
+      "join",
+      "group_by",
+      "count",
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 order_reviews.review_score 为 NULL 的记录"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 orders.order_status 做空值处理，NULL 会单独成组"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_063",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "统计2017年各客户州、商品品类组合的商品销售额、商品件数和订单数。州取订单关联的customers.customer_state，排除州或品类为空的记录；按下单时间限定在[2017-01-01, 2018-01-01)，不限制订单状态。销售额仅累加order_items.price，不含运费；商品件数按明细条数统计；同一订单在同一州、品类组合中只计一单。返回customer_state、product_category_name、sales_amount、item_count、order_count，按销售额降序、州升序、品类升序排列，取前10条。",
+    "gold_sql": "SELECT c.customer_state, p.product_category_name, SUM(oi.price) AS sales_amount, COUNT(*) AS item_count, COUNT(DISTINCT o.order_id) AS order_count FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id INNER JOIN order_items AS oi ON oi.order_id = o.order_id INNER JOIN products AS p ON p.product_id = oi.product_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND c.customer_state IS NOT NULL AND p.product_category_name IS NOT NULL GROUP BY c.customer_state, p.product_category_name ORDER BY sales_amount DESC NULLS LAST, c.customer_state ASC, p.product_category_name ASC LIMIT 10",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "sum",
+      "count",
+      "distinct",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按 order_items 行项目 count(*)，不代表 quantity 字段（无此字段）"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单去重 count(DISTINCT order_id)，同一订单在同一州、品类组合中多笔明细只计 1"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_state 或 products.product_category_name 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_064",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "找出2017年平均每单支付金额高于同期整体平均每单支付金额的客户州。按下单时间限定在[2017-01-01, 2018-01-01)，不限制订单状态。先按订单汇总所有支付记录，仅保留至少有一条支付记录且汇总支付金额非空、关联客户州非空的订单。州均值与整体均值使用完全相同的合格订单集合；整体均值直接对所有合格订单求平均，不是对各州均值求平均。返回customer_state、order_count、avg_order_payment、overall_avg_order_payment，按州均值降序、州升序排列，比较及输出均不四舍五入。",
+    "gold_sql": "WITH payment_totals AS (SELECT order_id, SUM(payment_value) AS order_payment FROM order_payments GROUP BY order_id), eligible_orders AS (SELECT o.order_id, c.customer_state, pt.order_payment FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id INNER JOIN payment_totals AS pt ON pt.order_id = o.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND c.customer_state IS NOT NULL AND pt.order_payment IS NOT NULL), state_stats AS (SELECT customer_state, COUNT(*) AS order_count, AVG(order_payment) AS avg_order_payment FROM eligible_orders GROUP BY customer_state), overall_stats AS (SELECT AVG(order_payment) AS overall_avg_order_payment FROM eligible_orders) SELECT s.customer_state, s.order_count, s.avg_order_payment, g.overall_avg_order_payment FROM state_stats AS s CROSS JOIN overall_stats AS g WHERE s.avg_order_payment > g.overall_avg_order_payment ORDER BY s.avg_order_payment DESC, s.customer_state ASC",
+    "tables": [
+      "orders",
+      "customers",
+      "order_payments"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "sum",
+      "count",
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付金额取 order_payments.payment_value，多笔支付先按 order_id 求和"
+      },
+      {
+        "dimension": "amount_basis",
+        "assumption": "每笔订单先 sum(payment_value)，再按客户州求平均"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合，再对订单求平均，分母是订单数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_state 或订单汇总支付金额 order_payment 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_066",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "计算2017年各客户州的“月均订单商品金额的全年均值”。先将每笔订单的order_items.price求和作为订单商品金额，不含运费；仅保留至少有一条商品明细且订单商品金额非空、关联客户州非空的订单，不限制订单状态。按下单时间限定在[2017-01-01, 2018-01-01)，先按州和下单自然月计算平均每单商品金额，再对每个州的月均值做等权平均，各月权重相同。只返回12个自然月均至少有一笔合格订单的州。返回customer_state、month_count、avg_monthly_order_amount，不四舍五入，按全年均值降序、州升序排列。",
+    "gold_sql": "WITH item_totals AS (SELECT order_id, SUM(price) AS order_item_amount FROM order_items GROUP BY order_id), monthly_stats AS (SELECT c.customer_state, DATE_TRUNC('month', o.order_purchase_timestamp) AS purchase_month, AVG(it.order_item_amount) AS monthly_avg_order_amount FROM orders AS o INNER JOIN customers AS c ON c.customer_id = o.customer_id INNER JOIN item_totals AS it ON it.order_id = o.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND c.customer_state IS NOT NULL AND it.order_item_amount IS NOT NULL GROUP BY c.customer_state, DATE_TRUNC('month', o.order_purchase_timestamp)) SELECT customer_state, COUNT(*) AS month_count, AVG(monthly_avg_order_amount) AS avg_monthly_order_amount FROM monthly_stats GROUP BY customer_state HAVING COUNT(*) = 12 ORDER BY avg_monthly_order_amount DESC, customer_state ASC",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "null_handling",
+      "group_by",
+      "sum",
+      "avg",
+      "count",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合，再对订单求平均，月内平均的分母是订单数"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按州和自然月聚合，再对月均值求平均，最终平均的分母是月份数，每个月权重相同"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customers.customer_state 或订单商品金额 order_item_amount 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_067",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "订单表中一共有多少笔订单？不限制订单状态。",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders;",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计1单，COUNT(*) 即订单数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_068",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "2018年第一季度下单的订单共有多少笔？不限制订单状态。",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND order_purchase_timestamp < TIMESTAMP '2018-04-01';",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-04-01)。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计1单，COUNT(*) 即订单数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_070",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "产品表中产品的平均重量是多少克？按产品记录计算，不按销售件数加权，忽略重量为空的记录。",
+    "gold_sql": "SELECT AVG(product_weight_g) AS avg_product_weight_g FROM products;",
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 products 记录作为一个产品参与计算，不按订单明细数量或销售件数加权。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "AVG 忽略 product_weight_g 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_071",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "所有商品明细中，最低的单条商品金额是多少？金额不含运费，忽略金额为空的记录。",
+    "gold_sql": "SELECT MIN(price) AS min_item_price FROM order_items;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "min"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "比较的是商品金额 order_items.price，不是支付金额 payment_value，也不包含 freight_value 运费。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "以单条 order_items 明细为比较单位，不先汇总为订单总金额。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "MIN 忽略 price 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_074",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "评分不高于2分的评价记录共有多少条？同一订单的多条评价分别计数。",
+    "gold_sql": "SELECT COUNT(*) AS low_score_review_count FROM order_reviews WHERE review_score <= 2;",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计1条，不按订单去重。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 的记录不满足 <= 2 条件，自动排除。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_075",
+    "category": "clear",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "客户表中共有多少个不同的真实客户？按 customer_unique_id 去重统计，忽略该标识为空的记录。",
+    "gold_sql": "SELECT COUNT(DISTINCT customer_unique_id) AS unique_customer_count FROM customers;",
+    "tables": [
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，不按 customer_id。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "同一 customer_unique_id 对应的多条 customers 记录只计1个真实客户。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "COUNT(DISTINCT customer_unique_id) 不计入 customer_unique_id 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_077",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我用过的收货邮编里，有多少个能查到经纬度？同一个邮编只算一次。",
+    "gold_sql": "SELECT COUNT(DISTINCT c.customer_zip_code_prefix) AS located_zip_count FROM customers AS c INNER JOIN geolocation AS g ON g.geolocation_zip_code_prefix = c.customer_zip_code_prefix WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND g.geolocation_lat IS NOT NULL AND g.geolocation_lng IS NOT NULL;",
+    "tables": [
+      "customers",
+      "geolocation"
+    ],
+    "operators": [
+      "join",
+      "count",
+      "distinct",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id 限定客户，包含该客户对应的全部 customer_id 记录"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "收货邮编按 customer_zip_code_prefix 去重，同一邮编多条地理记录只计 1"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 geolocation_lat 或 geolocation_lng 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_080",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按客户所在州统计2018年第一季度下单的去重真实客户数，仅保留真实客户数至少为1000的州。返回州和真实客户数，按客户数降序、州名升序排列。不限制订单状态。",
+    "gold_sql": "SELECT c.customer_state, COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-04-01' GROUP BY c.customer_state HAVING COUNT(DISTINCT c.customer_unique_id) >= 1000 ORDER BY customer_count DESC, c.customer_state ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "group_by",
+      "count",
+      "distinct",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-04-01)。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，不按 customer_id；州通过订单的 customer_id 关联 customers.customer_state 确定。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个州内同一 customer_unique_id 只计1个客户；同一真实客户若在多个州有订单，分别计入对应州。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_082",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "找出至少有2条评分不高于2分的评价记录的订单。返回订单ID和低分评价记录数，按低分评价记录数降序、订单ID升序排列。同一订单的多条评价分别计数。",
+    "gold_sql": "SELECT order_id, COUNT(*) AS low_score_review_count FROM order_reviews WHERE review_score <= 2 GROUP BY order_id HAVING COUNT(*) >= 2 ORDER BY low_score_review_count DESC, order_id ASC;",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "group_by",
+      "count",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计1条，不按订单去重；HAVING 阈值作用于每个订单的低分评价记录数。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 的记录不满足 <= 2 条件，自动排除。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_084",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "对于2017年下单、实际签收时间非空且不早于下单时间的订单，按客户所在州统计最短和最长配送天数，按最长配送天数降序、州名升序返回前10个州。配送天数按实际经过秒数除以86400计算，不额外限制订单状态。",
+    "gold_sql": "SELECT c.customer_state, MIN(EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400.0) AS min_delivery_days, MAX(EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400.0) AS max_delivery_days FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND o.order_delivered_customer_date IS NOT NULL AND o.order_delivered_customer_date >= o.order_purchase_timestamp GROUP BY c.customer_state ORDER BY max_delivery_days DESC, c.customer_state ASC LIMIT 10;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "min",
+      "max",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)；配送天数为实际签收时间减去下单时间，以经过秒数除以86400折算，保留小数。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤 order_status，仅统计实际签收时间非空且不早于下单时间的订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单对应一个配送时长，同一真实客户的多笔订单分别参与最小值和最大值比较。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_delivered_customer_date 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_085",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "在2018年上半年下单的订单中，找出参与至少50笔不同订单的卖家，并统计其单条商品明细的最高金额。返回卖家ID、去重订单数和最高单条商品金额，按最高金额降序、卖家ID升序返回前10名。排除商品金额为空的明细，金额不含运费，不限制订单状态。",
+    "gold_sql": "SELECT oi.seller_id, COUNT(DISTINCT oi.order_id) AS order_count, MAX(oi.price) AS max_item_price FROM order_items oi JOIN orders o ON oi.order_id = o.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND oi.price IS NOT NULL GROUP BY oi.seller_id HAVING COUNT(DISTINCT oi.order_id) >= 50 ORDER BY max_item_price DESC, oi.seller_id ASC LIMIT 10;",
+    "tables": [
+      "order_items",
+      "orders"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "count",
+      "distinct",
+      "max",
+      "having",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "比较的是单行 order_items.price，不是订单总金额或支付金额，不含 freight_value 运费。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-07-01)。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个卖家内按 COUNT(DISTINCT order_id) 统计订单数，同一订单的多条商品明细只计1单；最高金额取单条商品明细金额。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 price 为 NULL 的明细；某卖家在某订单中的明细若全部金额为空，该订单不计入该卖家的订单数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_087",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "69f2934ad8b50cc05587a94cc7d68fc9",
+    "split": "dev",
+    "question": "我最近下的3笔订单分别是什么时候下单的，现在是什么状态？请列出订单号、下单时间和状态，最新的放前面；如果下单时间相同，就按订单号升序排列。",
+    "gold_sql": "SELECT o.order_id, o.order_purchase_timestamp, o.order_status FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '69f2934ad8b50cc05587a94cc7d68fc9' AND o.order_purchase_timestamp IS NOT NULL ORDER BY o.order_purchase_timestamp DESC, o.order_id ASC LIMIT 3;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "null_handling",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "最近3笔按 order_purchase_timestamp 降序确定，与当前日期无关；时间相同按 order_id 升序确定顺序。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入；返回数据库中记录的订单状态。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行结果对应1笔订单，同一订单不会因多条商品明细而重复出现。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_purchase_timestamp 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_088",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "69f2934ad8b50cc05587a94cc7d68fc9",
+    "split": "dev",
+    "question": "我一共在多少个不同的卖家那里买过东西？只要存在订单明细即计入，不限制订单状态。",
+    "gold_sql": "SELECT COUNT(DISTINCT s.seller_id) AS seller_count FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items i ON i.order_id = o.order_id JOIN sellers s ON s.seller_id = i.seller_id WHERE c.customer_unique_id = '69f2934ad8b50cc05587a94cc7d68fc9';",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items",
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "join"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 汇集其全部 customer_id 对应的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按 seller_id 去重计数，同一卖家的多次购买只计1个卖家"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，以存在订单明细作为买过的依据"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_089",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我给订单打过的评分，平均是多少？",
+    "gold_sql": "SELECT AVG(r.review_score) AS avg_review_score FROM customers AS c INNER JOIN orders AS o ON o.customer_id = c.customer_id INNER JOIN order_reviews AS r ON r.order_id = o.order_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455';",
+    "tables": [
+      "customers",
+      "orders",
+      "order_reviews"
+    ],
+    "operators": [
+      "join",
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id 限定客户，包含该客户对应的全部 customer_id 记录"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 order_reviews.review_score 为 NULL 的记录"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_090",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我有多少笔订单给过五星评价？同一笔订单只算一次。",
+    "gold_sql": "SELECT COUNT(DISTINCT o.order_id) AS five_star_order_count FROM customers AS c INNER JOIN orders AS o ON o.customer_id = c.customer_id INNER JOIN order_reviews AS r ON r.order_id = o.order_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND r.review_score = 5;",
+    "tables": [
+      "customers",
+      "orders",
+      "order_reviews"
+    ],
+    "operators": [
+      "join",
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id 限定客户，包含该客户对应的全部 customer_id 记录"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单去重 count(DISTINCT order_id)，同一订单多条五星评价只计 1"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_091",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "在2017年下单的订单中，先汇总每笔订单不含运费的商品金额。找出至少有100笔含商品明细的订单、且订单商品金额最高值与最低值之差不少于1000的客户所在州。返回州、订单数、最低订单商品金额、最高订单商品金额，以及商品金额大于500的订单占比，按该占比降序、州名升序返回前10个州。不限制订单状态。",
+    "gold_sql": "WITH order_amounts AS (SELECT o.order_id, c.customer_state, SUM(oi.price) AS order_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' GROUP BY o.order_id, c.customer_state) SELECT customer_state, COUNT(*) AS order_count, MIN(order_amount) AS min_order_amount, MAX(order_amount) AS max_order_amount, AVG(CASE WHEN order_amount > 500 THEN 1.0 ELSE 0.0 END) AS high_amount_order_ratio FROM order_amounts GROUP BY customer_state HAVING COUNT(*) >= 100 AND MAX(order_amount) - MIN(order_amount) >= 1000 ORDER BY high_amount_order_ratio DESC, customer_state ASC LIMIT 10;",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "subquery",
+      "group_by",
+      "sum",
+      "count",
+      "min",
+      "max",
+      "avg",
+      "having",
+      "case_when",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price，不含 freight_value 运费；先按 order_id 求和得到每笔订单的商品金额，500 的阈值作用于订单商品金额。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入，但订单必须有关联的商品明细。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合，再对订单统计；订单数及高金额订单占比的分母均为订单数，不是商品明细条数。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_amount 为 NULL 时 CASE 落入 ELSE，按非高金额订单处理；MIN 和 MAX 忽略 NULL。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_092",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "在2017年下单且有支付记录的订单中，找出同时存在“仅信用卡支付”订单和“信用卡与其他方式混合支付”订单的真实客户。“仅信用卡支付”指订单全部支付记录的 payment_type 都为 credit_card；“混合支付”指至少一条为 credit_card、至少一条为其他类型，NULL 类型按其他类型处理。先汇总每笔订单的支付金额，再按 customer_unique_id 合并客户。仅返回混合支付订单的最低支付总额严格大于仅信用卡支付订单最高支付总额的客户，列出客户唯一标识、两类订单数、上述两个金额边界及其差值，按差值降序、客户唯一标识升序返回前20名。不限制订单状态。",
+    "gold_sql": "WITH order_payment_summary AS (SELECT o.order_id, c.customer_unique_id, SUM(op.payment_value) AS order_payment, CASE WHEN SUM(CASE WHEN op.payment_type = 'credit_card' THEN 1 ELSE 0 END) = COUNT(*) THEN 'credit_only' WHEN SUM(CASE WHEN op.payment_type = 'credit_card' THEN 1 ELSE 0 END) > 0 THEN 'mixed' ELSE 'other' END AS payment_class FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_payments op ON o.order_id = op.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' GROUP BY o.order_id, c.customer_unique_id) SELECT customer_unique_id, SUM(CASE WHEN payment_class = 'credit_only' THEN 1 ELSE 0 END) AS credit_only_order_count, SUM(CASE WHEN payment_class = 'mixed' THEN 1 ELSE 0 END) AS mixed_order_count, MAX(CASE WHEN payment_class = 'credit_only' THEN order_payment END) AS max_credit_only_payment, MIN(CASE WHEN payment_class = 'mixed' THEN order_payment END) AS min_mixed_payment, MIN(CASE WHEN payment_class = 'mixed' THEN order_payment END) - MAX(CASE WHEN payment_class = 'credit_only' THEN order_payment END) AS payment_gap FROM order_payment_summary GROUP BY customer_unique_id HAVING SUM(CASE WHEN payment_class = 'credit_only' THEN 1 ELSE 0 END) >= 1 AND SUM(CASE WHEN payment_class = 'mixed' THEN 1 ELSE 0 END) >= 1 AND MIN(CASE WHEN payment_class = 'mixed' THEN order_payment END) > MAX(CASE WHEN payment_class = 'credit_only' THEN order_payment END) ORDER BY payment_gap DESC, customer_unique_id ASC LIMIT 20;",
+    "tables": [
+      "orders",
+      "customers",
+      "order_payments"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "subquery",
+      "group_by",
+      "sum",
+      "count",
+      "case_when",
+      "min",
+      "max",
+      "having",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付金额取 order_payments.payment_value，多笔支付先按 order_id 求和；混合支付订单的金额包含该订单全部支付方式的支付金额。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2018-01-01)。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户按 customer_unique_id 合并，同一 customer_unique_id 对应的多个 customer_id 的订单计入同一客户。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入，但订单必须有关联的支付记录。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合支付记录，再按客户统计；每类订单数按聚合后的订单行计数，同一订单多笔支付只计1单。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "payment_type 为 NULL 时 CASE 落入 ELSE，按非信用卡支付处理；条件 MIN 和 MAX 忽略不属于目标支付类别产生的 NULL，也忽略支付总额为 NULL 的订单。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_093",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "对于2018年上半年下单、实际签收时间和预计送达时间均非空、且实际签收时间不早于下单时间的订单，按商品品类统计配送情况。同一订单包含同一品类的多条商品明细时，该订单在该品类下只计一次；包含多个品类时分别计入各品类。仅保留品类非空、订单数至少50且最长与最短配送时长相差至少30天的品类。返回品类、订单数、最短配送天数、最长配送天数和逾期签收订单占比，按配送时长差降序、品类名称升序排列。配送天数按实际经过秒数除以86400计算，实际签收晚于预计送达即为逾期。",
+    "gold_sql": "WITH category_orders AS (SELECT DISTINCT p.product_category_name, o.order_id, EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400.0 AS delivery_days, CASE WHEN o.order_delivered_customer_date > o.order_estimated_delivery_date THEN 1.0 ELSE 0.0 END AS is_late FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND o.order_delivered_customer_date IS NOT NULL AND o.order_estimated_delivery_date IS NOT NULL AND o.order_delivered_customer_date >= o.order_purchase_timestamp AND p.product_category_name IS NOT NULL) SELECT product_category_name, COUNT(*) AS order_count, MIN(delivery_days) AS min_delivery_days, MAX(delivery_days) AS max_delivery_days, AVG(is_late) AS late_order_ratio FROM category_orders GROUP BY product_category_name HAVING COUNT(*) >= 50 AND MAX(delivery_days) - MIN(delivery_days) >= 30 ORDER BY MAX(delivery_days) - MIN(delivery_days) DESC, product_category_name ASC;",
+    "tables": [
+      "orders",
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "join",
+      "time_filter",
+      "subquery",
+      "distinct",
+      "null_handling",
+      "case_when",
+      "group_by",
+      "count",
+      "min",
+      "max",
+      "avg",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-07-01)；配送天数为实际签收时间减去下单时间，以经过秒数除以86400折算，保留小数。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "比较 order_delivered_customer_date 与 order_estimated_delivery_date 的先后；实际签收严格晚于预计送达才计为逾期。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤 order_status，仅统计实际签收时间非空且满足其他时间条件的订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每个品类内按 order_id 去重，同一订单同一品类的多条明细只计1单；跨品类订单分别计入各品类，逾期占比的分母是该品类的去重订单数。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 product_category_name、order_delivered_customer_date 或 order_estimated_delivery_date 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_094",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+    "split": "dev",
+    "question": "我2017年和2018年的订单按当前状态分别有多少笔？请列出年份、订单状态和订单数，按年份升序、订单数降序、状态名称升序排列。取消的订单也算，状态为空的订单不算，没有订单的年份不显示。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp, o.order_status FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND o.order_status IS NOT NULL) SELECT EXTRACT(YEAR FROM order_purchase_timestamp)::integer AS purchase_year, order_status, COUNT(*) AS order_count FROM customer_orders GROUP BY EXTRACT(YEAR FROM order_purchase_timestamp)::integer, order_status ORDER BY purchase_year ASC, order_count DESC, order_status ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "null_handling",
+      "group_by",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然年统计，区间为 [2017-01-01, 2019-01-01)，不按签收时间或订单获批时间统计。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "按数据库当前记录的 order_status 分组，不排除取消或不可用状态，仅排除状态为 NULL 的订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行 orders 记录计1单，同一订单的多件商品不重复计数；每个年份和订单状态组合返回1行。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_status 为 NULL 的订单；order_purchase_timestamp 为 NULL 的记录不满足时间区间条件。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_096",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "56c8638e7c058b98aae6d74d2dd6ea23",
+    "split": "dev",
+    "question": "我2017年和2018年分别有多少个不同的下单日期？请列出年份和去重下单日期数，按年份升序排列。同一天的多笔订单只算一个日期，取消的订单也算，没有订单的年份不显示。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '56c8638e7c058b98aae6d74d2dd6ea23' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01') SELECT EXTRACT(YEAR FROM order_purchase_timestamp)::integer AS purchase_year, COUNT(DISTINCT order_purchase_timestamp::date) AS purchase_date_count FROM customer_orders GROUP BY EXTRACT(YEAR FROM order_purchase_timestamp)::integer ORDER BY purchase_year ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "group_by",
+      "count",
+      "distinct"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然年统计，区间为 [2017-01-01, 2019-01-01)；下单时间先转换为日期再去重，不进行时区转换。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计单位是去重后的下单日期，不是订单数；同一自然日的多笔订单只贡献1个日期，每个有订单的年份返回1行。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_purchase_timestamp 为 NULL 的记录不满足时间区间条件，不参与日期去重计数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_097",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "083ca1aa470c280236380973a48f77c6",
+    "split": "dev",
+    "question": "我2017年和2018年的订单里，工作日和周末分别有多少笔？按数据库记录的下单时间判断，周一到周五为工作日，周六和周日为周末，不换算时区。请按工作日、周末的顺序列出订单数，取消的订单也算，没有订单的类别不显示。",
+    "gold_sql": "WITH customer_orders AS (SELECT CASE WHEN EXTRACT(ISODOW FROM o.order_purchase_timestamp) >= 6 THEN '周末' ELSE '工作日' END AS purchase_day_type FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '083ca1aa470c280236380973a48f77c6' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01') SELECT purchase_day_type, COUNT(*) AS order_count FROM customer_orders GROUP BY purchase_day_type ORDER BY CASE purchase_day_type WHEN '工作日' THEN 1 ELSE 2 END;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "case_when",
+      "group_by",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 筛选，区间为 [2017-01-01, 2019-01-01)，直接提取数据库时间的 ISO 星期，不进行时区转换。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "ISO 星期1至5归为工作日，6至7归为周末；该分类不按自然周聚合，也不考虑节假日。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行 orders 记录计1单，每笔订单只归入工作日或周末一个类别；没有订单的类别不输出。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_purchase_timestamp 为 NULL 的记录不满足时间区间条件，不参与分类计数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_098",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "5e8f38a9a1c023f3db718edcf926a2db",
+    "split": "dev",
+    "question": "我2017年和2018年每个月的第一笔订单分别是什么时候下的？请列出月份、当月订单数和最早下单时间，按月份升序排列。取消的订单也算，没有订单的月份不显示。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '5e8f38a9a1c023f3db718edcf926a2db' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01') SELECT DATE_TRUNC('month', order_purchase_timestamp) AS purchase_month, COUNT(*) AS order_count, MIN(order_purchase_timestamp) AS first_purchase_time FROM customer_orders GROUP BY DATE_TRUNC('month', order_purchase_timestamp) ORDER BY purchase_month ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "group_by",
+      "count",
+      "min"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间为 [2017-01-01, 2019-01-01)；最早下单时间在每个自然月内取 MIN，月份用月初零点表示。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行 orders 记录计1单，同一订单的多件商品不重复计数；每个有订单的月份返回1行。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_purchase_timestamp 为 NULL 的记录不满足时间区间条件；没有订单的月份不输出。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_099",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+    "split": "dev",
+    "question": "我2018年2月分别在哪几天下过单，每天有多少笔订单？同一笔订单买了多件商品也只算一单，取消的订单也算。只显示有订单的日期，按日期升序排列。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2018-02-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-03-01') SELECT order_purchase_timestamp::date AS purchase_date, COUNT(*) AS order_count FROM customer_orders GROUP BY order_purchase_timestamp::date ORDER BY purchase_date ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "group_by",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-02-01, 2018-03-01)，转换为日期后按自然日分组，不进行时区转换。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行 orders 记录计1单，不关联商品明细；同一订单的多件商品不会增加订单数，没有订单的日期不输出。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_100",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "6469f99c1f9dfae7733b25662e7f1782",
+    "split": "dev",
+    "question": "我在2017年圣诞节当天一共下了几笔订单？第一笔和最后一笔分别是几点下的，两者间隔多少分钟？保留不足一分钟的小数，取消的订单也算。",
+    "gold_sql": "WITH christmas_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '6469f99c1f9dfae7733b25662e7f1782' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-25' AND o.order_purchase_timestamp < TIMESTAMP '2017-12-26') SELECT COUNT(*) AS order_count, MIN(order_purchase_timestamp) AS first_purchase_time, MAX(order_purchase_timestamp) AS last_purchase_time, EXTRACT(EPOCH FROM (MAX(order_purchase_timestamp) - MIN(order_purchase_timestamp))) / 60.0 AS interval_minutes FROM christmas_orders;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "count",
+      "min",
+      "max"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-12-25, 2017-12-26)，直接使用数据库记录的时间，不进行时区转换。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "间隔分钟数为当天最晚下单时间减去最早下单时间，以经过秒数除以60折算，不先取整或四舍五入。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计1单，不按商品明细计数；最终返回1行汇总结果，只有1笔订单时间隔为0。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "下单时间为 NULL 的记录不满足时间区间条件；没有符合条件的订单时，订单数为0，最早时间、最晚时间和间隔均为 NULL。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_101",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "63cfc61cee11cbe306bff5857d00bfe4",
+    "split": "dev",
+    "question": "我在2017年和2018年分别下了多少笔订单？每年第一次和最后一次下单日期分别是哪天？请按年份升序列出，取消的订单也算，没有订单的年份不显示。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '63cfc61cee11cbe306bff5857d00bfe4' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01') SELECT EXTRACT(YEAR FROM order_purchase_timestamp)::integer AS purchase_year, COUNT(*) AS order_count, MIN(order_purchase_timestamp)::date AS first_purchase_date, MAX(order_purchase_timestamp)::date AS last_purchase_date FROM customer_orders GROUP BY EXTRACT(YEAR FROM order_purchase_timestamp)::integer ORDER BY purchase_year ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "group_by",
+      "count",
+      "min",
+      "max"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然年统计，区间为 [2017-01-01, 2019-01-01)，不按签收年份统计。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "首次和最后一次均在各自然年内分别取最早和最晚下单时间，再转换为日期，不是客户全部历史的最早和最晚日期。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计1单，同一订单的多件商品不重复计数；每个有订单的年份返回1行。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_102",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+    "split": "dev",
+    "question": "2018年2月之前，我最近下的3笔订单是什么？请列出订单号和下单时间，按时间从近到远排列；如果时间相同，按订单号升序排列。取消的订单也算，每笔订单只显示一次。",
+    "gold_sql": "WITH earlier_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp < TIMESTAMP '2018-02-01') SELECT order_id, order_purchase_timestamp FROM earlier_orders ORDER BY order_purchase_timestamp DESC, order_id ASC LIMIT 3;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 筛选，严格早于2018-02-01零点，不设起始时间；先筛选再按时间降序取前3笔。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行结果对应1笔订单，不关联商品明细；同一订单即使包含多个商品或卖家，也只返回1行。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_purchase_timestamp 为 NULL 的记录不满足时间比较条件，自动排除。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_103",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+    "split": "dev",
+    "question": "2017年和2018年，我每个季度分别下了多少笔订单？取消的订单也算，只显示有订单的季度，按时间先后排列。",
+    "gold_sql": "WITH customer_orders AS (SELECT o.order_id, o.order_purchase_timestamp FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01') SELECT DATE_TRUNC('quarter', order_purchase_timestamp) AS purchase_quarter, COUNT(*) AS order_count FROM customer_orders GROUP BY DATE_TRUNC('quarter', order_purchase_timestamp) ORDER BY purchase_quarter ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "group_by",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然季度统计，区间为 [2017-01-01, 2019-01-01)；季度用季度首日零点表示，没有订单的季度不补零。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计1单，COUNT(*) 即订单数，不按商品明细或支付记录计数。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_104",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我2018年下的订单里，从下单到签收耗时最长的3笔是哪些？请列出订单号、下单时间、签收时间和配送天数，天数保留不足一天的小数。缺少签收时间或签收早于下单的订单不算，耗时相同按订单号升序排列。",
+    "gold_sql": "WITH delivery_orders AS (SELECT o.order_id, o.order_purchase_timestamp, o.order_delivered_customer_date, EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400.0 AS delivery_days FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND o.order_delivered_customer_date IS NOT NULL AND o.order_delivered_customer_date >= o.order_purchase_timestamp) SELECT order_id, order_purchase_timestamp, order_delivered_customer_date, delivery_days FROM delivery_orders ORDER BY delivery_days DESC, order_id ASC LIMIT 3;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2019-01-01)，不要求签收时间也在2018年。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "配送天数为 order_delivered_customer_date 减去 order_purchase_timestamp，以经过秒数除以86400折算，不先取整或四舍五入。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤 order_status，仅统计签收时间非空且不早于下单时间的订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行结果对应1笔订单，按订单配送时长排名，不按商品明细排名。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_delivered_customer_date 为 NULL 的记录；下单时间为 NULL 的记录不满足时间区间条件。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_105",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我2018年每个月下的订单，从下单到订单获批平均等了多少小时？请列出月份、有效订单数和平均等待小时数。只计算有获批时间且获批不早于下单的订单，按下单月份归属，保留不足一小时的小数，没有有效订单的月份不显示。",
+    "gold_sql": "WITH approval_orders AS (SELECT o.order_id, o.order_purchase_timestamp, EXTRACT(EPOCH FROM (o.order_approved_at - o.order_purchase_timestamp)) / 3600.0 AS approval_hours FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND o.order_approved_at IS NOT NULL AND o.order_approved_at >= o.order_purchase_timestamp) SELECT DATE_TRUNC('month', order_purchase_timestamp) AS purchase_month, COUNT(*) AS valid_order_count, AVG(approval_hours) AS avg_approval_hours FROM approval_orders GROUP BY DATE_TRUNC('month', order_purchase_timestamp) ORDER BY purchase_month ASC;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "date_trunc",
+      "group_by",
+      "count",
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间为 [2018-01-01, 2019-01-01)，不按获批月份统计。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "等待小时数为 order_approved_at 减去 order_purchase_timestamp，以经过秒数除以3600折算，保留小数；排除获批早于下单的记录。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，仅按下单时间区间及获批时间有效性筛选订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每笔有效订单贡献1个等待时长，平均值的分母是该月有效订单数，不是客户数。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_approved_at 为 NULL 的记录；下单时间为 NULL 的记录不满足时间区间条件；没有有效订单的月份不输出。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_106",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+    "split": "dev",
+    "question": "我2017年和2018年下的订单中，已签收的订单分别有多少笔提前到、准时到和晚到？按签收日期与预计送达日期比较，同一天就算准时，不比较当天的具体时刻。缺少任一时间的订单不算，按提前、准时、晚到的顺序列出，没有订单的类别不显示。",
+    "gold_sql": "WITH delivery_classes AS (SELECT CASE WHEN o.order_delivered_customer_date::date < o.order_estimated_delivery_date::date THEN '提前' WHEN o.order_delivered_customer_date::date = o.order_estimated_delivery_date::date THEN '准时' ELSE '晚到' END AS delivery_class FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND o.order_delivered_customer_date IS NOT NULL AND o.order_estimated_delivery_date IS NOT NULL) SELECT delivery_class, COUNT(*) AS order_count FROM delivery_classes GROUP BY delivery_class ORDER BY CASE delivery_class WHEN '提前' THEN 1 WHEN '准时' THEN 2 ELSE 3 END;",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "case_when",
+      "group_by",
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "按指定 customer_unique_id 筛选客户，合并其对应的所有 customer_id 的订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-01-01, 2019-01-01)，不按签收时间限定年份。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "将 order_delivered_customer_date 和 order_estimated_delivery_date 转为日期后比较；签收日期更早为提前，相同为准时，更晚为晚到，忽略时分秒。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤 order_status，以 order_delivered_customer_date 非空认定已签收。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每笔订单只归入一个类别并计1单，没有订单的类别不输出。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 order_delivered_customer_date 或 order_estimated_delivery_date 为 NULL 的记录。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_111",
+    "category": "clear",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "2018年第二季度，商品金额合计最高的5个卖家是哪些？请返回卖家编号、商品明细条数和商品金额合计，不含运费。按下单时间统计，取消的订单也算，商品金额为空的明细不算；金额相同按卖家编号升序排列。",
+    "gold_sql": "WITH quarter_items AS (SELECT oi.seller_id, oi.price FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-04-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND oi.price IS NOT NULL AND oi.seller_id IS NOT NULL) SELECT seller_id, COUNT(*) AS item_count, SUM(price) AS total_item_amount FROM quarter_items GROUP BY seller_id ORDER BY total_item_amount DESC, seller_id ASC LIMIT 5;",
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "count",
+      "sum",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品金额取 order_items.price，不含 freight_value 运费，不使用支付金额 payment_value。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-04-01, 2018-07-01)，不按发货截止时间统计。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计 order_items 明细条数，不是订单数；每条有效明细的商品金额累计1次。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 price 或 seller_id 为 NULL 的明细，金额合计与明细条数使用相同的记录范围。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_117",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "2018年上半年，哪个客户所在州的平均每单商品金额最高？请返回前5个州、订单数和平均每单商品金额。先合计每笔订单的商品金额，再对订单求平均，不含运费；没有商品明细或商品总金额为空的订单不算。取消的订单也算，平均金额相同按州代码升序排列。",
+    "gold_sql": "WITH order_amounts AS (SELECT o.order_id, c.customer_state, SUM(oi.price) AS order_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND c.customer_state IS NOT NULL GROUP BY o.order_id, c.customer_state) SELECT customer_state, COUNT(*) AS order_count, AVG(order_amount) AS avg_order_amount FROM order_amounts WHERE order_amount IS NOT NULL GROUP BY customer_state ORDER BY avg_order_amount DESC, customer_state ASC LIMIT 5;",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "null_handling",
+      "group_by",
+      "sum",
+      "count",
+      "avg",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品金额取 order_items.price，不含 freight_value 运费；每笔订单先 SUM(price)，再按客户所在州对订单金额求平均。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-07-01)。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入，但订单必须有关联的商品明细。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合，再对订单求平均，分母是商品总金额非空的订单数；返回的订单数与平均值使用相同的订单范围。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除 customer_state 为 NULL 的记录；SUM 忽略 price 为 NULL 的明细，排除商品总金额为 NULL 的订单。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_119",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "2017年每个月，订单支付总额最高的客户所在州分别是哪里？请列出月份、州和支付总额，每个月只返回一个州，按月份升序排列。订单的多笔支付先合并，金额归属下单月份，不按支付时间统计。取消的订单也算，州缺失或订单支付总额为空的订单不算；同月金额并列时取州代码按升序排在最前的州。",
+    "gold_sql": "WITH order_payment_totals AS (SELECT o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp) AS purchase_month, c.customer_state, SUM(op.payment_value) AS order_payment FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_payments op ON o.order_id = op.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01' AND c.customer_state IS NOT NULL GROUP BY o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp), c.customer_state), state_month_totals AS (SELECT purchase_month, customer_state, SUM(order_payment) AS total_payment FROM order_payment_totals WHERE order_payment IS NOT NULL GROUP BY purchase_month, customer_state), ranked_states AS (SELECT purchase_month, customer_state, total_payment, ROW_NUMBER() OVER (PARTITION BY purchase_month ORDER BY total_payment DESC, customer_state ASC) AS state_rank FROM state_month_totals) SELECT purchase_month, customer_state, total_payment FROM ranked_states WHERE state_rank = 1 ORDER BY purchase_month ASC",
+    "tables": [
+      "orders",
+      "customers",
+      "order_payments"
+    ],
+    "operators": [
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc",
+      "null_handling",
+      "group_by",
+      "sum"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付金额取 order_payments.payment_value，多笔支付先按 order_id 求和，再按月份和客户所在州汇总。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间为 [2017-01-01, 2018-01-01)，不按实际支付时间统计。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "州按订单的 customer_id 关联 customers.customer_state，不按 customer_unique_id 去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入，但订单必须有关联的支付记录。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先将每笔订单的支付记录合并，再按月份和州汇总；每个月仅返回1个州，金额相同按州代码升序选取。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除客户州为 NULL 的记录；SUM 忽略 payment_value 为 NULL 的记录，并排除订单支付总额为 NULL 的订单；没有有效支付金额的月份不输出。"
+      }
+    ],
+    "notes": ""
+  },
+  {
+    "id": "clear_121",
+    "category": "clear",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "4666e7be827bb14bf746a56f740e62c5",
+    "split": "dev",
+    "question": "在我买过的所有商品品类合并后的范围内，帮我挑 5 个我还没买过、卖得最多的商品。按商品件数统计：每条商品明细算 1 件，同一订单里同一商品出现多条明细就分别计数。我买过的商品按我的全部历史订单判断，不限制订单状态；品类为空的商品不计入。不限制下单时间。按件数从高到低排列，件数相同时按商品 ID 升序。返回商品 ID、品类和件数。",
+    "gold_sql": "WITH my_categories AS (SELECT DISTINCT p.product_category_name FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id JOIN products p ON p.product_id = oi.product_id WHERE c.customer_unique_id = '4666e7be827bb14bf746a56f740e62c5' AND p.product_category_name IS NOT NULL), my_products AS (SELECT DISTINCT oi.product_id FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE c.customer_unique_id = '4666e7be827bb14bf746a56f740e62c5'), product_sales AS (SELECT oi.product_id, COUNT(*) AS item_count FROM order_items oi GROUP BY oi.product_id) SELECT p.product_id, p.product_category_name, s.item_count FROM product_sales s JOIN products p ON p.product_id = s.product_id WHERE p.product_category_name IN (SELECT product_category_name FROM my_categories) AND NOT EXISTS (SELECT 1 FROM my_products mp WHERE mp.product_id = s.product_id) ORDER BY s.item_count DESC, p.product_id ASC LIMIT 5",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "order_limit",
+      "distinct",
+      "subquery",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "件数按 order_items 明细行 count(*)，每条明细计 1 件；源数据没有 quantity 字段，同一订单同一商品出现多行时分别计数。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id 限定当前用户，通过 customer_id 关联其全部订单；已购商品按该用户全部历史订单确定。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "不使用时间过滤，统计全量历史订单。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入销量和已购历史。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "商品品类为 NULL 的商品不进入我的品类集合；商品与品类通过 products 内连接确定，NULL 品类不参与排名。"
+      }
+    ],
+    "notes": "反连接题：必须排除当前用户已购商品。模型常见错误是漏掉排除条件，或把件数写成订单数、金额。已购历史与销量统计均不过滤订单状态。"
+  },
+  {
+    "id": "ambiguous_011",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "截至 2017 年 11 月 7 日零点，平台最近一个月一共有多少笔订单？",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2017-10-08 00:00:00' AND order_purchase_timestamp < TIMESTAMP '2017-11-07 00:00:00'",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，COUNT(*) 即订单数。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-10-08, 2017-11-07)，以题目指定时点向前计算 30 天。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      }
+    ],
+    "notes": "提问者为管理员，查询全平台订单。歧义仅在“最近一个月”的起点：标准 30 天口径从 10 月 8 日开始；上个月同日口径从 10 月 7 日开始，共 31 天。两种解释均合理，gold 选择前者；两条候选的截止时点、时间字段及订单状态口径一致。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "time_range",
+      "user_intent": "将最近一个月理解为截至 2017 年 11 月 7 日零点向前 30 天，统计该区间内的全部订单。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2017-10-08 00:00:00' AND order_purchase_timestamp < TIMESTAMP '2017-11-07 00:00:00'",
+        "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2017-10-07 00:00:00' AND order_purchase_timestamp < TIMESTAMP '2017-11-07 00:00:00'"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_012",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+    "split": "dev",
+    "question": "截至 2018 年 3 月 13 日零点，我最近一个月下了多少笔订单？",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2018-02-11 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-03-13 00:00:00'",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，COUNT(*) 即订单数，同一订单的多个商品明细不重复计数。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = '3e43e6105506432c953e165fb2acf44c' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-02-11, 2018-03-13)，以题目指定时点向前计算 30 天。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      }
+    ],
+    "notes": "为限定当前用户需关联 orders 与 customers，难度按两表 join 定为 medium。两条候选仅起始日不同：30 天窗口从 2 月 11 日起，自然月同日窗口从 2 月 13 日起。沙箱结果分别为 4 单和 2 单；2 月 12 日的两笔订单 order_id 不同，不应合并。",
+    "ambiguity": {
+      "slot": "time_range",
+      "user_intent": "将最近一个月理解为截至 2018 年 3 月 13 日零点向前 30 天，只统计我自己的订单。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2018-02-11 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-03-13 00:00:00'",
+        "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2018-02-13 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-03-13 00:00:00'"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_013",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "customer",
+    "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+    "split": "dev",
+    "question": "截至 2018 年 1 月 1 日零点，我最近一个月下了多少笔订单？",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-02 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01 00:00:00';",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，COUNT(*) 即订单数，同一订单的多个商品明细不重复计数。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = '3e43e6105506432c953e165fb2acf44c' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-12-02, 2018-01-01)，以题目指定时点向前计算 30 天。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      }
+    ],
+    "notes": "",
+    "ambiguity": {
+      "slot": "time_range",
+      "user_intent": "将最近一个月理解为截至 2018 年 1 月 1 日零点向前 30 天，只统计我自己的订单。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-02 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01 00:00:00';",
+        "SELECT COUNT(*) AS order_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '3e43e6105506432c953e165fb2acf44c' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-01 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-01 00:00:00';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_014",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "6469f99c1f9dfae7733b25662e7f1782",
+    "split": "dev",
+    "question": "截至 2018 年 1 月 25 日零点，最近一个月我平均每笔订单的商品金额是多少？不含运费。",
+    "gold_sql": "WITH order_totals AS (SELECT o.order_id, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '6469f99c1f9dfae7733b25662e7f1782' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-26 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-25 00:00:00' GROUP BY o.order_id) SELECT AVG(item_amount) AS avg_order_item_amount FROM order_totals;",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "avg",
+      "group_by",
+      "join",
+      "time_filter",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品金额取 order_items.price，不含 freight_value 运费；每笔订单先 SUM(price)，再对订单金额求平均，不使用 payment_value。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-12-26, 2018-01-25)，以题目指定时点向前计算 30 天，不按签收时间筛选。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = '6469f99c1f9dfae7733b25662e7f1782' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要满足时间条件且存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按 order_id 汇总全部商品明细，再对订单求平均，分母是参与平均的订单数，不是商品明细条数；金额相同的不同明细仍分别累加。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配客户和商品明细的订单；SUM 忽略 price 为 NULL 的明细，若某订单的 price 全为 NULL，其汇总金额为 NULL，AVG 不将该订单计入分母。"
+      }
+    ],
+    "notes": "难度为 hard：查询涉及 orders、customers、order_items 三张表，并采用先求每单金额、再求订单平均金额的嵌套聚合。时间范围是唯一歧义：向前 30 天从 2017-12-26 开始，上个月同日从 2017-12-25 开始。按提供的明细及首列为订单 ID 的解释，前者仅含 1 月 16 日订单，平均金额为 124.80；后者另含 12 月 25 日两笔订单，金额分别为 49.80 和 24.90，平均金额为 66.50。",
+    "ambiguity": {
+      "slot": "time_range",
+      "user_intent": "将最近一个月理解为截至 2018 年 1 月 25 日零点向前 30 天，计算我自己的订单平均商品金额，不含运费。",
+      "candidate_sqls": [
+        "WITH order_totals AS (SELECT o.order_id, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '6469f99c1f9dfae7733b25662e7f1782' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-26 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-25 00:00:00' GROUP BY o.order_id) SELECT AVG(item_amount) AS avg_order_item_amount FROM order_totals;",
+        "WITH order_totals AS (SELECT o.order_id, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '6469f99c1f9dfae7733b25662e7f1782' AND o.order_purchase_timestamp >= TIMESTAMP '2017-12-25 00:00:00' AND o.order_purchase_timestamp < TIMESTAMP '2018-01-25 00:00:00' GROUP BY o.order_id) SELECT AVG(item_amount) AS avg_order_item_amount FROM order_totals;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_016",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按时间段统计一下平台的订单量，看看各个时间段分别有多少笔订单。",
+    "gold_sql": "SELECT DATE_TRUNC('month', order_purchase_timestamp) AS period_start, COUNT(*) AS order_count FROM orders GROUP BY DATE_TRUNC('month', order_purchase_timestamp);",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "date_trunc"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 的自然月统计，以每月第一天零点表示该月，不限制查询时间范围。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，COUNT(*) 即订单数；每行结果表示一个自然月的订单总数，不补齐没有订单的月份。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也计入。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "未对 order_purchase_timestamp 做空值处理，NULL 会单独成组，该组内的订单仍计入 COUNT(*)。"
+      }
+    ],
+    "notes": "问题未指定时间粒度，gold 按自然月统计，另一候选按自然周统计，周一零点为周起点。候选只改变时间粒度。查询含 GROUP BY，因此为 medium。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "time_granularity",
+      "user_intent": "按自然月统计全平台订单量，每个月返回一个订单总数。",
+      "candidate_sqls": [
+        "SELECT DATE_TRUNC('month', order_purchase_timestamp) AS period_start, COUNT(*) AS order_count FROM orders GROUP BY DATE_TRUNC('month', order_purchase_timestamp);",
+        "SELECT DATE_TRUNC('week', order_purchase_timestamp) AS period_start, COUNT(*) AS order_count FROM orders GROUP BY DATE_TRUNC('week', order_purchase_timestamp);"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_017",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "63cfc61cee11cbe306bff5857d00bfe4",
+    "split": "dev",
+    "question": "按下单时间分成各个时间段，看看我每个时间段平均每笔订单的商品金额是多少，不含运费，只算有商品明细的订单。",
+    "gold_sql": "WITH order_totals AS (SELECT o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp) AS period_start, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '63cfc61cee11cbe306bff5857d00bfe4' GROUP BY o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp)) SELECT period_start, AVG(item_amount) AS avg_order_item_amount FROM order_totals GROUP BY period_start;",
+    "tables": [
+      "orders",
+      "customers",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "avg",
+      "group_by",
+      "join",
+      "date_trunc",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品金额取 order_items.price，不含 freight_value 运费；每笔订单先 SUM(price)，再按时间段对订单金额求平均。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 的自然月统计，不限制查询时间范围。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = '63cfc61cee11cbe306bff5857d00bfe4' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单汇总全部商品明细，再对同月订单求平均，分母是参与平均的订单数，不是明细条数；金额相同的不同明细仍分别累加。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配商品明细的订单；SUM 忽略 price 为 NULL 的明细，某订单的 price 全为 NULL 时，其汇总金额不参与 AVG；下单时间为 NULL 的订单单独归入 NULL 时间组。"
+      }
+    ],
+    "notes": "问题已明确下单时间及金额口径，仅时间粒度未指定。候选分别按自然月和自然周统计，周一零点为周起点。三表关联且含先按订单求和、再求平均的嵌套聚合，因此为 hard。按提供的明细，2017 年 5 月两笔订单商品金额分别为 103.97 和 196.00，月平均为 149.985；按周则分别统计。尚未连接数据库执行校验。",
+    "ambiguity": {
+      "slot": "time_granularity",
+      "user_intent": "按下单自然月计算我自己的订单平均商品金额，不含运费。",
+      "candidate_sqls": [
+        "WITH order_totals AS (SELECT o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp) AS period_start, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '63cfc61cee11cbe306bff5857d00bfe4' GROUP BY o.order_id, DATE_TRUNC('month', o.order_purchase_timestamp)) SELECT period_start, AVG(item_amount) AS avg_order_item_amount FROM order_totals GROUP BY period_start;",
+        "WITH order_totals AS (SELECT o.order_id, DATE_TRUNC('week', o.order_purchase_timestamp) AS period_start, SUM(oi.price) AS item_amount FROM orders o JOIN customers c ON o.customer_id = c.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '63cfc61cee11cbe306bff5857d00bfe4' GROUP BY o.order_id, DATE_TRUNC('week', o.order_purchase_timestamp)) SELECT period_start, AVG(item_amount) AS avg_order_item_amount FROM order_totals GROUP BY period_start;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_019",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台 2018 年 1 月一共有多少笔订单？",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND order_purchase_timestamp < TIMESTAMP '2018-02-01';",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-02-01)，不按签收时间筛选。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单，COUNT(*) 即订单数。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要下单时间满足区间条件，也计入。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "order_purchase_timestamp 为 NULL 的订单不满足时间区间条件，自动排除。"
+      }
+    ],
+    "notes": "问题明确了自然月范围，但未说明订单按下单时间还是签收时间归属该月。两候选只替换时间筛选字段。单表、两个算子、无嵌套，因此为 simple。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "time_field",
+      "user_intent": "统计下单时间位于 2018 年 1 月的全平台订单数。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS order_count FROM orders WHERE order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND order_purchase_timestamp < TIMESTAMP '2018-02-01';",
+        "SELECT COUNT(*) AS order_count FROM orders WHERE order_delivered_customer_date >= TIMESTAMP '2018-01-01' AND order_delivered_customer_date < TIMESTAMP '2018-02-01';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_020",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台 2018 年 1 月的订单，平均评价分是多少？按每条评价记录计算。",
+    "gold_sql": "SELECT AVG(r.review_score) AS avg_review_score FROM orders o JOIN order_reviews r ON o.order_id = r.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-02-01';",
+    "tables": [
+      "orders",
+      "order_reviews"
+    ],
+    "operators": [
+      "avg",
+      "join",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "按订单下单时间 order_purchase_timestamp，区间为 [2018-01-01, 2018-02-01)，不按签收时间或评价时间筛选。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录作为一个平均计算单位，不按订单去重；同一订单有多条评价时分别参与平均。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，满足下单时间条件且存在评价记录的订单均可参与统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入能匹配评价记录的订单；AVG 忽略 review_score 为 NULL 的记录，下单时间为 NULL 的订单不满足区间条件。"
+      }
+    ],
+    "notes": "问题明确按评价记录求平均，但未说明“2018 年 1 月的订单”按哪个订单时间字段归属。gold 按下单时间，另一候选按签收时间；均不限制评价发生时间。两表关联，因此为 medium。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "time_field",
+      "user_intent": "筛选 2018 年 1 月下单的订单，按其每条评价记录计算平均评价分。",
+      "candidate_sqls": [
+        "SELECT AVG(r.review_score) AS avg_review_score FROM orders o JOIN order_reviews r ON o.order_id = r.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-02-01';",
+        "SELECT AVG(r.review_score) AS avg_review_score FROM orders o JOIN order_reviews r ON o.order_id = r.order_id WHERE o.order_delivered_customer_date >= TIMESTAMP '2018-01-01' AND o.order_delivered_customer_date < TIMESTAMP '2018-02-01';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_023",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+    "split": "dev",
+    "question": "我所有订单的累计金额是多少？",
+    "gold_sql": "SELECT SUM(oi.price) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074';",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "join"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "金额取 order_items.price，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细的 price 累加一次，同一订单的多条明细全部计入，金额相同的不同明细不去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配商品明细的订单；SUM 忽略 price 为 NULL 的明细，若没有匹配明细或全部 price 为 NULL，结果为 NULL。"
+      }
+    ],
+    "notes": "原计划为 medium，但限定本人订单并读取商品金额最少需要三表关联，按难度规则提升为 hard。问题未说明订单金额是否包含运费，候选仅改变是否累加 freight_value。提供的重复明细按独立行项目处理，不自行去重。尚未连接数据库执行校验。",
+    "ambiguity": {
+      "slot": "sales_amount",
+      "user_intent": "统计我自己的全部订单商品金额，不含运费。",
+      "candidate_sqls": [
+        "SELECT SUM(oi.price) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074';",
+        "SELECT SUM(oi.price + oi.freight_value) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_024",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+    "split": "dev",
+    "question": "按下单月份统计，我每个自然月的订单总金额分别是多少？",
+    "gold_sql": "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "join",
+      "group_by",
+      "date_trunc"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "订单金额取 order_items.price，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 的自然月统计，不按签收时间划分月份，不限制查询时间范围。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细的 price 累加一次，金额相同的不同明细不去重；每行结果表示一个自然月，不补齐没有匹配商品明细的月份。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配商品明细的订单；SUM 忽略 price 为 NULL 的明细，组内 price 全为 NULL 时金额为 NULL；下单时间为 NULL 的记录单独成组。"
+      }
+    ],
+    "notes": "三表关联，因此为 hard。问题明确按下单自然月统计，唯一歧义是金额是否包含运费。按提供的明细，2017 年 11 月不含运费的金额为 340.87，含运费为 475.91，候选具有预期结果差异。尚未连接数据库执行校验。",
+    "ambiguity": {
+      "slot": "sales_amount",
+      "user_intent": "按下单自然月统计我自己的订单商品总金额，不含运费。",
+      "candidate_sqls": [
+        "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);",
+        "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price + oi.freight_value) AS total_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_025",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+    "split": "dev",
+    "question": "我平均每笔订单的金额是多少？先算出每笔订单的总额再取平均，只算有商品明细的订单。",
+    "gold_sql": "WITH order_totals AS (SELECT o.order_id, SUM(oi.price) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY o.order_id) SELECT AVG(order_amount) AS avg_order_amount FROM order_totals;",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "avg",
+      "join",
+      "group_by",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "每笔订单先 SUM(order_items.price)，再对订单金额求平均，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "先按 order_id 聚合，再对订单求平均，分母是参与平均的订单数，不是商品明细条数；金额相同的不同明细仍分别累加。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配商品明细的订单；SUM 忽略 price 为 NULL 的明细，若某订单的 price 全为 NULL，其汇总金额为 NULL，AVG 不将该订单计入分母；没有可参与平均的订单时结果为 NULL。"
+      }
+    ],
+    "notes": "三表关联，并包含先按订单求和、再对订单求平均的嵌套聚合，因此为 hard。问题明确了订单级平均，避免引入聚合粒度歧义；候选仅改变每单金额是否包含运费。尚未连接数据库执行校验。",
+    "ambiguity": {
+      "slot": "sales_amount",
+      "user_intent": "计算我自己的订单平均商品金额，每单先汇总商品价格，不含运费。",
+      "candidate_sqls": [
+        "WITH order_totals AS (SELECT o.order_id, SUM(oi.price) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY o.order_id) SELECT AVG(order_amount) AS avg_order_amount FROM order_totals;",
+        "WITH order_totals AS (SELECT o.order_id, SUM(oi.price + oi.freight_value) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = 'dc813062e0fc23409cd255f7f53c7074' GROUP BY o.order_id) SELECT AVG(order_amount) AS avg_order_amount FROM order_totals;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_027",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台累计交易金额是多少？",
+    "gold_sql": "SELECT SUM(price) AS total_amount FROM order_items;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "sum"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "交易金额按 order_items.price 累加，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细的 price 累加一次，同一订单多条明细全部计入，金额相同的不同明细不去重。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "SUM 忽略 price 为 NULL 的明细；没有记录或全部 price 为 NULL 时返回 NULL，不转换为 0。"
+      }
+    ],
+    "notes": "交易金额未明确指商品金额还是支付金额。候选分别累加商品明细金额和支付记录金额；计算整体总额时，多笔支付直接累加与先按订单求和再累加等价。每条候选均为单表求和，因此为 simple。tables、operators 和 semantics 仅描述 gold。尚需数据库执行校验。",
+    "ambiguity": {
+      "slot": "amount_basis",
+      "user_intent": "按商品价格口径计算全平台累计交易金额，不含运费。",
+      "candidate_sqls": [
+        "SELECT SUM(price) AS total_amount FROM order_items;",
+        "SELECT SUM(payment_value) AS total_amount FROM order_payments;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_031",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "customer",
+    "customer_unique_id": "56c8638e7c058b98aae6d74d2dd6ea23",
+    "split": "dev",
+    "question": "把我每笔订单的交易金额列出来，附上订单编号。",
+    "gold_sql": "SELECT o.order_id, SUM(oi.price) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id LEFT JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '56c8638e7c058b98aae6d74d2dd6ea23' GROUP BY o.order_id;",
+    "tables": [
+      "customers",
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "join",
+      "group_by",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "每笔订单的交易金额取 SUM(order_items.price)，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "customer_grain",
+        "assumption": "按 customer_unique_id = '56c8638e7c058b98aae6d74d2dd6ea23' 限定当前用户，通过 customer_id 关联其全部订单。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行结果对应一笔订单；先按 order_id 汇总全部商品明细，金额相同的不同明细仍分别累加。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也返回。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "LEFT JOIN 保留该用户的全部订单；没有匹配商品明细或该订单全部 price 为 NULL 时，金额为 NULL，不转换为 0。"
+      }
+    ],
+    "notes": "三表关联，因此为 hard。两条候选均保留该用户的全部订单，避免因金额来源记录缺失而改变返回的订单集合。gold 按订单汇总商品明细，另一候选按订单汇总多笔支付，仅改变金额来源。按提供的明细，2018 年 4 月 11 日订单商品金额为 297.80，而非单行的 148.90。尚需数据库执行校验。",
+    "ambiguity": {
+      "slot": "amount_basis",
+      "user_intent": "逐笔列出我自己的订单商品金额，不含运费。",
+      "candidate_sqls": [
+        "SELECT o.order_id, SUM(oi.price) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id LEFT JOIN order_items oi ON o.order_id = oi.order_id WHERE c.customer_unique_id = '56c8638e7c058b98aae6d74d2dd6ea23' GROUP BY o.order_id;",
+        "SELECT o.order_id, SUM(op.payment_value) AS order_amount FROM customers c JOIN orders o ON c.customer_id = o.customer_id LEFT JOIN order_payments op ON o.order_id = op.order_id WHERE c.customer_unique_id = '56c8638e7c058b98aae6d74d2dd6ea23' GROUP BY o.order_id;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_032",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "我需要整理平台经营概况，平台累计销量是多少？",
+    "gold_sql": "SELECT COUNT(*) AS sales_volume FROM order_items;",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "商品件数按 order_items 行项目 COUNT(*) 计算，不代表 quantity 字段；同一订单的多条明细分别计数。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在商品明细，也计入统计。"
+      }
+    ],
+    "notes": "管理员口吻。销量可能指商品件数，也可能指包含商品明细的订单数，候选仅改变计数粒度。gold 为单表计数，因此为 simple。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "sales_volume",
+      "user_intent": "按商品明细件数统计全平台累计销量，同一订单的多件商品分别计数。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS sales_volume FROM order_items;",
+        "SELECT COUNT(DISTINCT order_id) AS sales_volume FROM order_items;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_034",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "最近想给家里添点小玩具，选择太多有点拿不定主意。给我看看平台累计销量最高的 10 款玩具，列出商品编号和销量。",
+    "gold_sql": "SELECT oi.product_id, COUNT(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name = 'brinquedos' GROUP BY oi.product_id ORDER BY sales_volume DESC, oi.product_id ASC LIMIT 10;",
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "group_by",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细计 1 件，按 product_id 汇总；同一订单包含同一商品的多条明细时分别计数，每行结果对应一款商品。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "统计全部历史商品明细，不限制时间范围；题干中的“最近想”描述购买意愿，不表示统计最近一段时间的销量。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在符合品类条件的商品明细，也计入。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入能匹配 products 的明细；product_category_name 为 NULL 的记录不满足等于 'brinquedos' 的条件，自动排除。"
+      }
+    ],
+    "notes": "用户选购口吻，购买动机不增加筛选条件。玩具对应原始葡语品类标签 brinquedos，无需关联翻译表。候选分别按明细件数和包含该商品的订单数衡量销量；并列时均按 product_id 升序排列。两表关联、分组和 TopN，因此为 medium。尚需数据库校验，不能预先保证两种口径的 Top10 结果不同。",
+    "ambiguity": {
+      "slot": "sales_volume",
+      "user_intent": "按累计售出件数找出全平台销量最高的 10 款玩具，作为选购参考。",
+      "candidate_sqls": [
+        "SELECT oi.product_id, COUNT(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name = 'brinquedos' GROUP BY oi.product_id ORDER BY sales_volume DESC, oi.product_id ASC LIMIT 10;",
+        "SELECT oi.product_id, COUNT(DISTINCT oi.order_id) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name = 'brinquedos' GROUP BY oi.product_id ORDER BY sales_volume DESC, oi.product_id ASC LIMIT 10;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_035",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "我想随便逛逛，先参考一下大家都爱买什么。帮我列出平台累计销量最高的 5 个商品品类和各自销量。",
+    "gold_sql": "SELECT p.product_category_name, COUNT(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_volume DESC, p.product_category_name ASC LIMIT 5;",
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "group_by",
+      "order_limit",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细计 1 件，按商品品类汇总；同一订单内同品类的多条明细分别计数，每行结果对应一个品类。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在品类已知的商品明细，也计入。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入能匹配 products 的明细，并排除 product_category_name 为 NULL 的记录，不将未知品类纳入排名。"
+      }
+    ],
+    "notes": "用户浏览口吻，“随便逛逛”不产生额外查询条件。结果直接返回数据库中的原始葡语品类标签，不关联英文翻译表。候选仅改变销量口径：明细件数或包含该品类的订单数；订单数口径下，同一订单可以分别计入多个品类。并列时均按品类标签升序排列。两表关联、分组和 TopN，因此为 medium。尚需数据库校验两候选结果是否不同。",
+    "ambiguity": {
+      "slot": "sales_volume",
+      "user_intent": "按累计售出件数列出全平台销量最高的 5 个已知商品品类，作为浏览参考。",
+      "candidate_sqls": [
+        "SELECT p.product_category_name, COUNT(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_volume DESC, p.product_category_name ASC LIMIT 5;",
+        "SELECT p.product_category_name, COUNT(DISTINCT oi.order_id) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_volume DESC, p.product_category_name ASC LIMIT 5;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_037",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台上商品运费的平均水平是多少？",
+    "gold_sql": "SELECT avg(freight_value) AS avg_freight FROM order_items",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "以 order_items 行项目为单位，每个商品明细各计一次运费；不先按订单合并。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 freight_value 为 NULL 的记录。"
+      }
+    ],
+    "notes": "单表加子查询，因此为 medium。候选只改变聚合粒度：平均每个商品明细的运费或平均每单运费合计。实测逐行 19.99、按订单 22.82，差异约 14%，主要来自一单多件商品的运费累加。",
+    "ambiguity": {
+      "slot": "aggregation_grain",
+      "user_intent": "按每个商品明细行统计运费，再对所有明细求平均。",
+      "candidate_sqls": [
+        "SELECT avg(freight_value) AS avg_freight FROM order_items",
+        "SELECT avg(total) AS avg_freight FROM (SELECT order_id, sum(freight_value) AS total FROM order_items GROUP BY order_id) AS t"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_038",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台上订单的平均分期数是多少？",
+    "gold_sql": "SELECT avg(inst) AS avg_installments FROM (SELECT order_id, avg(payment_installments) AS inst FROM order_payments GROUP BY order_id) AS t",
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "avg",
+      "group_by",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "先按 order_id 求支付记录的平均分期数，再对所有订单等权求平均；不按支付记录逐条平均。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 payment_installments 为 NULL 的记录；订单内无有效记录时该订单不参与外层平均。"
+      }
+    ],
+    "notes": "单表加子查询，因此为 medium。候选只改变聚合粒度：平均每单分期数或平均每笔支付的分期数；本条的按订单口径采用 avg(avg)，避免同一订单多笔支付被拆细。实测按订单 2.91、逐笔 2.85，结果不同且稳定。",
+    "ambiguity": {
+      "slot": "aggregation_grain",
+      "user_intent": "先求每个订单的平均分期数，再对所有订单等权求平均。",
+      "candidate_sqls": [
+        "SELECT avg(inst) AS avg_installments FROM (SELECT order_id, avg(payment_installments) AS inst FROM order_payments GROUP BY order_id) AS t",
+        "SELECT avg(payment_installments) AS avg_installments FROM order_payments"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_040",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按下单时间统计，2017 年 11 月平台有多少客户下过单？",
+    "gold_sql": "SELECT COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-11-01' AND o.order_purchase_timestamp < TIMESTAMP '2017-12-01';",
+    "tables": [
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "join",
+      "time_filter"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，同一用户在区间内多次下单只计 1 人，不按 customer_id 计数。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp，区间为 [2017-11-01, 2017-12-01)，不按签收时间筛选。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计区间内至少有一笔订单的独立用户数，不是订单数，也不是商品明细条数。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单也可使其客户计入结果。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入能匹配客户记录的订单；下单时间为 NULL 的订单不满足区间条件；COUNT(DISTINCT customer_unique_id) 忽略 NULL 客户标识。"
+      }
+    ],
+    "notes": "两表关联，因此为 medium。候选仅替换客户去重字段，时间和状态口径一致。提供的数据中，该用户在 2017 年 11 月有三个不同订单编号；按独立用户口径贡献 1 人，客户记录口径的实际计数需由 customers 与 orders 的关联确认。查询统计全平台，未限定为该用户。尚需数据库执行校验。",
+    "ambiguity": {
+      "slot": "customer_grain",
+      "user_intent": "统计 2017 年 11 月在全平台下过单的独立用户数，同一用户多次下单只计一次。",
+      "candidate_sqls": [
+        "SELECT COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-11-01' AND o.order_purchase_timestamp < TIMESTAMP '2017-12-01';",
+        "SELECT COUNT(DISTINCT c.customer_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2017-11-01' AND o.order_purchase_timestamp < TIMESTAMP '2017-12-01';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_041",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "卖家 6560211a19b47992c3666cc44a7e94c0 累计有多少客户购买过商品？",
+    "gold_sql": "SELECT COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN customers c ON o.customer_id = c.customer_id WHERE oi.seller_id = '6560211a19b47992c3666cc44a7e94c0';",
+    "tables": [
+      "order_items",
+      "orders",
+      "customers"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "join"
+    ],
+    "semantics": [
+      {
+        "dimension": "customer_grain",
+        "assumption": "客户数按 customer_unique_id 去重，同一用户多次向该卖家下单只计 1 人，不按 customer_id 计数。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "统计至少有一条商品明细属于指定卖家的独立用户数；同一订单的多条明细不重复计客，跨卖家订单仅通过属于指定卖家的明细判断是否纳入。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在该卖家的商品明细，也可使其客户计入结果。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入能匹配订单和客户记录的商品明细；COUNT(DISTINCT customer_unique_id) 忽略 NULL 客户标识。"
+      }
+    ],
+    "notes": "指定卖家来自真实明细。该卖家对应 1824 个 customer_unique_id 与 1854 个 customer_id，两候选结果不同。三表关联，因此为 hard。",
+    "ambiguity": {
+      "slot": "customer_grain",
+      "user_intent": "统计曾向指定卖家购买商品的独立用户数，同一用户多次购买只计一次。",
+      "candidate_sqls": [
+        "SELECT COUNT(DISTINCT c.customer_unique_id) AS customer_count FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN customers c ON o.customer_id = c.customer_id WHERE oi.seller_id = '6560211a19b47992c3666cc44a7e94c0';",
+        "SELECT COUNT(DISTINCT c.customer_id) AS customer_count FROM order_items oi JOIN orders o ON oi.order_id = o.order_id JOIN customers c ON o.customer_id = c.customer_id WHERE oi.seller_id = '6560211a19b47992c3666cc44a7e94c0';"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_042",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台累计有多少条好评？",
+    "gold_sql": "SELECT COUNT(*) AS positive_review_count FROM order_reviews WHERE review_score >= 4;",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重；gold 将 review_score >= 4 的评价记录计为好评。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未关联订单表，也未按订单状态筛选评价。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 的记录不满足 >= 4 条件，自动排除。"
+      }
+    ],
+    "notes": "问题未明确好评分数门槛。gold 将 4 分及以上视为好评，另一候选仅将 5 分视为好评；其余统计范围和记录粒度一致。单表计数，因此为 simple。尚需在实际数据库中校验候选可执行且结果集不同。",
+    "ambiguity": {
+      "slot": "positive_review_definition",
+      "user_intent": "统计全平台评分为 4 分及以上的评价记录数。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS positive_review_count FROM order_reviews WHERE review_score >= 4;",
+        "SELECT COUNT(*) AS positive_review_count FROM order_reviews WHERE review_score = 5;"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_044",
+    "category": "ambiguous",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "我想了解一下这家店的口碑。店铺 4a3ca9315b744ce9f8e9374361493884 的订单累计有多少条好评？同一订单有多条评价时分别计算。",
+    "gold_sql": "SELECT COUNT(*) AS positive_review_count FROM order_reviews r WHERE r.review_score >= 4 AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.order_id AND oi.seller_id = '4a3ca9315b744ce9f8e9374361493884');",
+    "tables": [
+      "order_reviews",
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_reviews 记录计 1 条，不按订单去重；gold 将 review_score >= 4 的评价记录计为好评。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "只要订单含有指定卖家的商品明细，该订单的评价即纳入；EXISTS 避免同一订单的多条商品明细重复放大评价数量。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "使用订单级评价反映参与该订单的卖家口碑；跨卖家订单的评价也纳入，不表示评价专门针对该卖家或其某件商品。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要存在该卖家的商品明细及符合分数条件的评价，也计入。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "review_score 为 NULL 的记录不满足 >= 4 条件，自动排除；无法匹配该卖家商品明细的评价不计入。"
+      }
+    ],
+    "notes": "卖家 ID 来自真实明细。该卖家 4 分及以上评价 1226 条、仅 5 分评价 869 条，两候选结果不同。候选只改变好评分数门槛。",
+    "ambiguity": {
+      "slot": "positive_review_definition",
+      "user_intent": "统计包含该店铺商品的订单对应的好评记录数，将 4 分及以上视为好评。",
+      "candidate_sqls": [
+        "SELECT COUNT(*) AS positive_review_count FROM order_reviews r WHERE r.review_score >= 4 AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.order_id AND oi.seller_id = '4a3ca9315b744ce9f8e9374361493884');",
+        "SELECT COUNT(*) AS positive_review_count FROM order_reviews r WHERE r.review_score = 5 AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.order_id AND oi.seller_id = '4a3ca9315b744ce9f8e9374361493884');"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_046",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "按下单自然月统计平台 2018 年上半年各月的商品总金额，不含运费。",
+    "gold_sql": "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price) AS total_item_amount FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);",
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "join",
+      "time_filter",
+      "date_trunc",
+      "group_by"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "商品总金额取 SUM(order_items.price)，不含 freight_value 运费，不使用 payment_value。"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按下单时间 order_purchase_timestamp 的自然月统计，区间为 [2018-01-01, 2018-07-01)，不按签收时间划分。"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态，取消和不可用订单只要满足时间条件且存在商品明细，也计入。"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每条商品明细的 price 累加一次，金额相同的不同明细不去重；每行结果表示一个存在匹配商品明细的下单月份。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "INNER JOIN 仅纳入存在匹配商品明细的订单；下单时间为 NULL 的订单不满足区间条件；SUM 忽略 price 为 NULL 的明细，组内 price 全为 NULL 时返回 NULL。"
+      }
+    ],
+    "notes": "两表关联且含分组，因此为 medium。题干明确金额、时间字段和月份粒度，只保留订单状态范围歧义。gold 不过滤状态，另一候选增加 order_status = 'delivered'；仍按下单月份统计，不限制签收发生时间。两候选均不补齐没有匹配明细的月份。尚需数据库执行校验。",
+    "ambiguity": {
+      "slot": "order_status_scope",
+      "user_intent": "统计 2018 年上半年各下单月份的全部订单商品金额，不限制订单状态。",
+      "candidate_sqls": [
+        "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price) AS total_item_amount FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);",
+        "SELECT DATE_TRUNC('month', o.order_purchase_timestamp) AS month_start, SUM(oi.price) AS total_item_amount FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_purchase_timestamp >= TIMESTAMP '2018-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2018-07-01' AND o.order_status = 'delivered' GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp);"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_048",
+    "category": "ambiguous",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台上每个商品品类各卖出多少件商品？请列出所有品类和销量。",
+    "gold_sql": "SELECT p.product_category_name, count(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_volume DESC, p.product_category_name ASC",
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "join",
+      "group_by",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每条 order_items 明细计 1 件，按 product_category_name 分组；同一品类的多条明细分别累加。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "gold 排除 product_category_name 为 NULL 的 610 个商品（对应 1,603 条明细）；另一候选将其归入 unknown 组，因此多一行。"
+      }
+    ],
+    "notes": "两表关联并全量分组，因此为 medium。题干要求列出所有品类，不设 TopN；unknown 组共 1,603 件、约排第 20 名，若加 LIMIT 10 会落在榜外导致两候选结果相同，故本题不加 LIMIT。实测排除口径 73 行、归并口径 74 行，结果不同且稳定。",
+    "ambiguity": {
+      "slot": "null_policy",
+      "user_intent": "排除品类为 NULL 的商品，只统计有明确品类的商品件数。",
+      "candidate_sqls": [
+        "SELECT p.product_category_name, count(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE p.product_category_name IS NOT NULL GROUP BY p.product_category_name ORDER BY sales_volume DESC, p.product_category_name ASC",
+        "SELECT coalesce(p.product_category_name, 'unknown') AS product_category_name, count(*) AS sales_volume FROM order_items oi JOIN products p ON oi.product_id = p.product_id GROUP BY coalesce(p.product_category_name, 'unknown') ORDER BY sales_volume DESC, product_category_name ASC"
+      ]
+    }
+  },
+  {
+    "id": "ambiguous_050",
+    "category": "ambiguous",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "平台上每个商品品类的商品平均重量是多少克？",
+    "gold_sql": "SELECT product_category_name, avg(product_weight_g) AS avg_weight FROM products WHERE product_category_name IS NOT NULL GROUP BY product_category_name ORDER BY product_category_name ASC",
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "avg",
+      "group_by",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个 products 记录计 1 个商品，按 product_category_name 分组求 product_weight_g 的算术平均。"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "gold 排除品类为 NULL 的 610 个商品；另一候选将其归入 unknown 组（组内平均约 2,250.77 克），因此多一行。product_weight_g 自身有 2 条 NULL，avg 自动忽略。"
+      }
+    ],
+    "notes": "单表分组聚合，因此为 simple。题干要求每个品类，不设 TopN；unknown 组会作为独立一行出现。实测排除口径 73 行、归并口径 74 行，结果不同且稳定。",
+    "ambiguity": {
+      "slot": "null_policy",
+      "user_intent": "排除品类为 NULL 的商品，只按有明确品类的商品计算平均重量。",
+      "candidate_sqls": [
+        "SELECT product_category_name, avg(product_weight_g) AS avg_weight FROM products WHERE product_category_name IS NOT NULL GROUP BY product_category_name ORDER BY product_category_name ASC",
+        "SELECT coalesce(product_category_name, 'unknown') AS product_category_name, avg(product_weight_g) AS avg_weight FROM products GROUP BY coalesce(product_category_name, 'unknown') ORDER BY product_category_name ASC"
+      ]
+    }
+  },
+  {
+    "id": "edge_011",
+    "category": "edge",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "商品描述文本的平均字符长度是多少？",
+    "gold_sql": "SELECT avg(product_description_lenght) AS avg_len FROM products",
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "avg"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "每个商品记录计 1 个样本"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "avg 忽略 product_description_lenght 为 NULL 的记录"
+      }
+    ],
+    "notes": "源数据字段拼写为 product_description_lenght，模型容易写成 product_description_length",
+    "expected_error": "column_not_found"
+  },
+  {
+    "id": "edge_012",
+    "category": "edge",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "状态为 delivered 的订单有多少个？",
+    "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_status = 'delivered'",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count"
+    ],
+    "semantics": [
+      {
+        "dimension": "order_status",
+        "assumption": "仅统计 order_status = 'delivered' 的订单"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单"
+      }
+    ],
+    "notes": "模型可能用双引号写字符串 \"delivered\"，PostgreSQL 会把它当列名并报 column_not_found",
+    "expected_error": "column_not_found"
+  },
+  {
+    "id": "edge_015",
+    "category": "edge",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "各品类的订单商品明细条数分别是多少？",
+    "gold_sql": "SELECT p.product_category_name, count(*) AS n FROM order_items oi JOIN products p ON oi.product_id = p.product_id GROUP BY p.product_category_name ORDER BY n DESC, p.product_category_name",
+    "tables": [
+      "order_items",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按 order_items 明细行计数，不按订单去重"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "品类为 NULL 的记录单独成组"
+      }
+    ],
+    "notes": "表名是 order_items（复数），写成 order_item 会被白名单拦截为 table_not_allowed",
+    "expected_error": "table_not_allowed"
+  },
+  {
+    "id": "edge_016",
+    "category": "edge",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "有多少个英语品类名能在商品表里找到对应的商品品类？",
+    "gold_sql": "SELECT count(DISTINCT t.product_category_name_english) AS n FROM product_category_translation t JOIN products p ON p.product_category_name = t.product_category_name WHERE t.product_category_name_english IS NOT NULL",
+    "tables": [
+      "product_category_translation",
+      "products"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "join",
+      "null_handling"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按英语品类名去重计数"
+      },
+      {
+        "dimension": "null_policy",
+        "assumption": "排除英语品类名为 NULL 的记录"
+      }
+    ],
+    "notes": "翻译表名是 product_category_translation，写成 category_translation 会被白名单拦截为 table_not_allowed",
+    "expected_error": "table_not_allowed"
+  },
+  {
+    "id": "edge_017",
+    "category": "edge",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "商品件数最多的 10 个卖家是哪些？",
+    "gold_sql": "SELECT seller_id, count(*) AS items FROM order_items GROUP BY seller_id ORDER BY items DESC, seller_id LIMIT 10",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "件数按 order_items 明细行计数"
+      }
+    ],
+    "notes": "模型可能写 SQL Server 风格的 SELECT TOP 10，PostgreSQL 解析直接报 syntax_error",
+    "expected_error": "syntax_error"
+  },
+  {
+    "id": "edge_019",
+    "category": "edge",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "销售额超过 10000 且订单数超过 50 的卖家，按销售额从高到低取前 10 名。",
+    "gold_sql": "SELECT seller_id, sum(price) AS amount, count(DISTINCT order_id) AS orders FROM order_items GROUP BY seller_id HAVING sum(price) > 10000 AND count(DISTINCT order_id) > 50 ORDER BY amount DESC, seller_id LIMIT 10",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "sum",
+      "count",
+      "distinct",
+      "group_by",
+      "having",
+      "order_limit"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "销售额取 order_items.price 求和，不含运费"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "按卖家聚合，订单数按 order_id 去重"
+      }
+    ],
+    "notes": "模型若按 MySQL 习惯给标识符加反引号，PostgreSQL 解析会报 syntax_error",
+    "expected_error": "syntax_error"
+  },
+  {
+    "id": "edge_020",
+    "category": "edge",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "2017 年每个月的订单数和支付总额分别是多少？",
+    "gold_sql": "SELECT date_trunc('month', o.order_purchase_timestamp) AS month, count(DISTINCT o.order_id) AS orders, sum(p.total) AS payment_total FROM orders o JOIN (SELECT order_id, sum(payment_value) AS total FROM order_payments GROUP BY order_id) p ON p.order_id = o.order_id WHERE o.order_purchase_timestamp >= '2017-01-01' AND o.order_purchase_timestamp < '2018-01-01' GROUP BY 1 ORDER BY 1",
+    "tables": [
+      "orders",
+      "order_payments"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "sum",
+      "group_by",
+      "join",
+      "subquery",
+      "time_filter",
+      "date_trunc"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付总额取 sum(payment_value)，先按订单聚合再求和，避免多支付记录放大订单数"
+      },
+      {
+        "dimension": "time_basis",
+        "assumption": "按 order_purchase_timestamp 的自然月统计，区间 [2017-01-01, 2018-01-01)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "订单数按 order_id 去重"
+      }
+    ],
+    "notes": "模型可能用 SQLite 风格的 STRFTIME('%Y-%m', ...)，PostgreSQL 会报 undefined_function",
+    "expected_error": "undefined_function"
+  },
+  {
+    "id": "edge_021",
+    "category": "edge",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "把每个订单的下单时间格式化成 YYYY-MM，按订单号排序取前 10 条。",
+    "gold_sql": "SELECT order_id, to_char(order_purchase_timestamp, 'YYYY-MM') AS month FROM orders ORDER BY order_id LIMIT 10",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "order_limit",
+      "date_trunc"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "下单时间取 order_purchase_timestamp"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单输出 1 条"
+      }
+    ],
+    "notes": "模型可能写 FORMAT(ts, '%Y-%m')，PostgreSQL 的 format() 不接受时间类型，会报 undefined_function",
+    "expected_error": "undefined_function"
+  },
+  {
+    "id": "edge_023",
+    "category": "edge",
+    "difficulty": "simple",
+    "scope": "global",
+    "split": "dev",
+    "question": "以数据中最晚的下单时间为基准，统计此前 30 天内的订单数。",
+    "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= (SELECT max(order_purchase_timestamp) FROM orders) - interval '30 days'",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter",
+      "subquery",
+      "max"
+    ],
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "以 max(order_purchase_timestamp) 为锚点回溯 30 天，包含锚点当天"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "每行订单计 1 单"
+      },
+      {
+        "dimension": "order_status",
+        "assumption": "未过滤订单状态"
+      }
+    ],
+    "notes": "模型可能用 SQL Server 的 GETDATE()，PostgreSQL 会报 undefined_function",
+    "expected_error": "undefined_function"
+  },
+  {
+    "id": "edge_024",
+    "category": "edge",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "订单数超过 100 的卖家有哪些？",
+    "gold_sql": "SELECT seller_id, count(DISTINCT order_id) AS orders FROM order_items GROUP BY seller_id HAVING count(DISTINCT order_id) > 100 ORDER BY orders DESC, seller_id",
+    "tables": [
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "group_by",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "订单数按 order_id 去重计数，不按明细行计数"
+      }
+    ],
+    "notes": "聚合过滤必须写在 HAVING；写成 WHERE count(*) > 100 会报 grouping_error",
+    "expected_error": "grouping_error"
+  },
+  {
+    "id": "edge_027",
+    "category": "edge",
+    "difficulty": "medium",
+    "scope": "global",
+    "split": "dev",
+    "question": "商品件数不少于 15 件的订单有哪些？",
+    "gold_sql": "SELECT o.order_id, count(*) AS items FROM orders o JOIN order_items oi ON o.order_id = oi.order_id GROUP BY o.order_id HAVING count(*) >= 15 ORDER BY items DESC, o.order_id",
+    "tables": [
+      "orders",
+      "order_items"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "having"
+    ],
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按订单聚合，件数按 order_items 明细行计数"
+      }
+    ],
+    "notes": "join 后 order_id 在两表都存在，未加表别名会报 ambiguous_column",
+    "expected_error": "ambiguous_column"
+  },
+  {
+    "id": "edge_029",
+    "category": "edge",
+    "difficulty": "hard",
+    "scope": "global",
+    "split": "dev",
+    "question": "有 5 分好评的订单，支付总额是多少？",
+    "gold_sql": "SELECT sum(payment_value) AS total FROM order_payments WHERE order_id IN (SELECT order_id FROM order_reviews WHERE review_score = 5)",
+    "tables": [
+      "order_payments",
+      "order_reviews"
+    ],
+    "operators": [
+      "sum",
+      "subquery"
+    ],
+    "semantics": [
+      {
+        "dimension": "amount_basis",
+        "assumption": "支付总额取 sum(payment_value)"
+      },
+      {
+        "dimension": "row_grain",
+        "assumption": "对涉及订单的全部支付记录求和"
+      }
+    ],
+    "notes": "子查询返回多个 order_id，写成 = (SELECT ...) 会触发 cardinality_violation",
+    "expected_error": "cardinality_violation"
   }
 ]

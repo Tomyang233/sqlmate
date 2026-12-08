@@ -49,7 +49,7 @@ def _patch_pipeline(monkeypatch) -> None:
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(
+        lambda question, model, customer_unique_id=None: Generation(
             sql="SELECT 1",
             raw="SELECT 1",
             latency_s=0.01,
@@ -72,8 +72,8 @@ def _write_dataset(tmp_path: Path, splits: tuple[str, ...]) -> Path:
             "gold_sql": "SELECT 1",
             "category": "clear",
             "difficulty": "simple",
-            "tables": ["orders"],
-            "operators": ["count"],
+            "tables": [],
+            "operators": [],
             "split": split,
         }
         for index, split in enumerate(splits, start=1)
@@ -132,11 +132,39 @@ def _sample(gold_sql: str = "SELECT count(*) FROM orders") -> EvalSample:
     )
 
 
+def test_evaluate_one_forwards_customer_identity(monkeypatch):
+    identities: list[str | None] = []
+
+    def fake_generate(question, model, customer_unique_id=None):
+        identities.append(customer_unique_id)
+        return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
+
+    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(
+        runner,
+        "execute_sql",
+        lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
+    )
+
+    customer_sample = EvalSample(
+        id="clear_001",
+        question="我的订单数",
+        gold_sql="SELECT 1",
+        category="clear",
+        scope="customer",
+        customer_unique_id="abc123",
+    )
+    runner.evaluate_one(customer_sample, {}, model=object())
+    runner.evaluate_one(_sample(), {}, model=object())
+
+    assert identities == ["abc123", None]
+
+
 def test_evaluate_one_attributes_semantic_failure(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(
+        lambda question, model, customer_unique_id=None: Generation(
             sql="SELECT count(*) FROM customers", raw="SELECT count(*) FROM customers", latency_s=0.01
         ),
     )
@@ -169,7 +197,7 @@ def test_evaluate_one_attributes_execution_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(
+        lambda question, model, customer_unique_id=None: Generation(
             sql="SELECT nope FROM orders", raw="SELECT nope FROM orders", latency_s=0.01
         ),
     )
@@ -195,7 +223,7 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(
+        lambda question, model, customer_unique_id=None: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
         ),
     )
@@ -220,7 +248,9 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
 
 
 def test_evaluate_one_records_generation_error_attempt(monkeypatch):
-    def fake_generate(question: str, model: object) -> Generation:
+    def fake_generate(
+        question: str, model: object, customer_unique_id: str | None = None
+    ) -> Generation:
         raise RuntimeError("gateway down")
 
     monkeypatch.setattr(runner, "generate_sql", fake_generate)
@@ -245,7 +275,7 @@ def test_evaluate_one_exact_match_has_no_attribution(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(
+        lambda question, model, customer_unique_id=None: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
         ),
     )
@@ -406,11 +436,30 @@ def test_to_record_includes_gold_semantics():
     assert record["sample"]["notes"] == "易错点"
 
 
+def test_to_record_includes_scope():
+    sample = EvalSample(
+        id="clear_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        scope="customer",
+        customer_unique_id="abc123",
+    )
+
+    record = runner._to_record(
+        1,
+        sample,
+        runner.EvalItem(id="clear_001", question="问题", gold_sql="SELECT 1"),
+    )
+
+    assert record["sample"]["scope"] == "customer"
+    assert record["sample"]["customer_unique_id"] == "abc123"
+
+
 def test_evaluate_one_copies_expected_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model: Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01),
+        lambda question, model, customer_unique_id=None: Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01),
     )
     monkeypatch.setattr(
         runner,

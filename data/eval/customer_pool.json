@@ -1,0 +1,1461 @@
+{
+  "purpose": "用户视角（scope=customer）评测的客户绑定池；10 个 demo 账号保留用于登录与场景覆盖",
+  "source": "OLIST 全量快照，经 sqlmate.execution.sandbox.execute_sql 筛选与分层抽样",
+  "generated_at": "2026-12-06",
+  "selection": {
+    "frame": "满足筛选条件的 1,919 个客户",
+    "criteria": [
+      "订单数 >= 2",
+      "至少 1 个 delivered 订单",
+      "至少 1 个带评价的订单",
+      "至少 1 个分期（payment_installments > 1）订单"
+    ],
+    "method": "10 个 demo 强制保留；其余 40 个按州分层、州内按平均评分分层随机抽取，seed=42；对 canceled / unavailable / open_order / repeat_product / comment 做保底覆盖",
+    "note": "新增 40 个客户中，2 单 36 个、3 单 2 个、5 单以上 2 个（为补重复购买/不可用场景），与合格总体接近；10 个 demo 为覆盖多单/异常场景保留，不计入分布匹配"
+  },
+  "distribution": {
+    "qualifying_total": 1919,
+    "pool_total": 50,
+    "state": {
+      "pool": {
+        "SP": {
+          "n": 22,
+          "pct": 44.0
+        },
+        "RJ": {
+          "n": 6,
+          "pct": 12.0
+        },
+        "MG": {
+          "n": 6,
+          "pct": 12.0
+        },
+        "PR": {
+          "n": 3,
+          "pct": 6.0
+        },
+        "RS": {
+          "n": 3,
+          "pct": 6.0
+        },
+        "SC": {
+          "n": 2,
+          "pct": 4.0
+        },
+        "PE": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "PB": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "ES": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "CE": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "GO": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "BA": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "PA": {
+          "n": 1,
+          "pct": 2.0
+        },
+        "DF": {
+          "n": 1,
+          "pct": 2.0
+        }
+      },
+      "qualifying": {
+        "SP": {
+          "n": 794,
+          "pct": 41.4
+        },
+        "RJ": {
+          "n": 281,
+          "pct": 14.6
+        },
+        "MG": {
+          "n": 234,
+          "pct": 12.2
+        },
+        "RS": {
+          "n": 106,
+          "pct": 5.5
+        },
+        "PR": {
+          "n": 97,
+          "pct": 5.1
+        },
+        "SC": {
+          "n": 67,
+          "pct": 3.5
+        },
+        "BA": {
+          "n": 66,
+          "pct": 3.4
+        },
+        "GO": {
+          "n": 42,
+          "pct": 2.2
+        },
+        "ES": {
+          "n": 40,
+          "pct": 2.1
+        },
+        "DF": {
+          "n": 34,
+          "pct": 1.8
+        },
+        "PE": {
+          "n": 29,
+          "pct": 1.5
+        },
+        "PA": {
+          "n": 17,
+          "pct": 0.9
+        },
+        "CE": {
+          "n": 17,
+          "pct": 0.9
+        },
+        "MS": {
+          "n": 13,
+          "pct": 0.7
+        },
+        "MT": {
+          "n": 13,
+          "pct": 0.7
+        },
+        "PB": {
+          "n": 11,
+          "pct": 0.6
+        },
+        "AL": {
+          "n": 11,
+          "pct": 0.6
+        },
+        "MA": {
+          "n": 10,
+          "pct": 0.5
+        },
+        "RO": {
+          "n": 9,
+          "pct": 0.5
+        },
+        "RN": {
+          "n": 8,
+          "pct": 0.4
+        },
+        "PI": {
+          "n": 7,
+          "pct": 0.4
+        },
+        "SE": {
+          "n": 5,
+          "pct": 0.3
+        },
+        "TO": {
+          "n": 4,
+          "pct": 0.2
+        },
+        "AC": {
+          "n": 3,
+          "pct": 0.2
+        },
+        "AM": {
+          "n": 1,
+          "pct": 0.1
+        }
+      }
+    },
+    "order_bucket": {
+      "pool": {
+        "2": {
+          "n": 37,
+          "pct": 74.0
+        },
+        "5+": {
+          "n": 8,
+          "pct": 16.0
+        },
+        "3": {
+          "n": 4,
+          "pct": 8.0
+        },
+        "4": {
+          "n": 1,
+          "pct": 2.0
+        }
+      },
+      "qualifying": {
+        "2": {
+          "n": 1759,
+          "pct": 91.7
+        },
+        "3": {
+          "n": 123,
+          "pct": 6.4
+        },
+        "4": {
+          "n": 23,
+          "pct": 1.2
+        },
+        "5+": {
+          "n": 14,
+          "pct": 0.7
+        }
+      }
+    },
+    "score_bucket": {
+      "pool": {
+        "high(>=4)": {
+          "n": 36,
+          "pct": 72.0
+        },
+        "low(<3)": {
+          "n": 7,
+          "pct": 14.0
+        },
+        "mid(3-4)": {
+          "n": 7,
+          "pct": 14.0
+        }
+      },
+      "qualifying": {
+        "high(>=4)": {
+          "n": 1369,
+          "pct": 71.3
+        },
+        "mid(3-4)": {
+          "n": 323,
+          "pct": 16.8
+        },
+        "low(<3)": {
+          "n": 227,
+          "pct": 11.8
+        }
+      }
+    }
+  },
+  "estimated_question_capacity": {
+    "demo_10": "约 35-45 条互不重复且数据可支撑的售后问题",
+    "pool_50": "约 90-120 条候选问题，足够覆盖计划的 60 条用户视角样本"
+  },
+  "accounts": [
+    {
+      "account": "demo_01",
+      "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+      "is_demo": true,
+      "state": "SP",
+      "orders": 17,
+      "delivered": 15,
+      "open_orders": 1,
+      "canceled": 0,
+      "unavailable": 1,
+      "installment_orders": 4,
+      "reviewed": 17,
+      "commented": 0,
+      "avg_score": 4.76,
+      "items": 16,
+      "distinct_products": 15,
+      "distinct_sellers": 8,
+      "first_order": "2017-05-15T23:30:03",
+      "last_order": "2018-08-20T19:14:26",
+      "tags": [
+        "unavailable",
+        "open_order",
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_02",
+      "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+      "is_demo": true,
+      "state": "SP",
+      "orders": 9,
+      "delivered": 9,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 9,
+      "reviewed": 9,
+      "commented": 0,
+      "avg_score": 2.78,
+      "items": 14,
+      "distinct_products": 13,
+      "distinct_sellers": 10,
+      "first_order": "2017-09-18T18:53:15",
+      "last_order": "2018-02-27T18:36:39",
+      "tags": [
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_03",
+      "customer_unique_id": "6469f99c1f9dfae7733b25662e7f1782",
+      "is_demo": true,
+      "state": "SP",
+      "orders": 7,
+      "delivered": 7,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 5,
+      "reviewed": 7,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 9,
+      "distinct_products": 5,
+      "distinct_sellers": 4,
+      "first_order": "2017-09-19T01:02:44",
+      "last_order": "2018-06-28T00:43:34",
+      "tags": [
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_04",
+      "customer_unique_id": "63cfc61cee11cbe306bff5857d00bfe4",
+      "is_demo": true,
+      "state": "RJ",
+      "orders": 6,
+      "delivered": 6,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 6,
+      "reviewed": 6,
+      "commented": 1,
+      "avg_score": 4.5,
+      "items": 11,
+      "distinct_products": 6,
+      "distinct_sellers": 5,
+      "first_order": "2017-05-11T14:39:53",
+      "last_order": "2018-05-28T17:20:02",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_05",
+      "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+      "is_demo": true,
+      "state": "PE",
+      "orders": 6,
+      "delivered": 6,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 6,
+      "reviewed": 6,
+      "commented": 3,
+      "avg_score": 4.5,
+      "items": 11,
+      "distinct_products": 5,
+      "distinct_sellers": 6,
+      "first_order": "2017-07-01T04:22:21",
+      "last_order": "2018-08-23T00:07:26",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_06",
+      "customer_unique_id": "56c8638e7c058b98aae6d74d2dd6ea23",
+      "is_demo": true,
+      "state": "MG",
+      "orders": 5,
+      "delivered": 5,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 3,
+      "reviewed": 5,
+      "commented": 1,
+      "avg_score": 4.2,
+      "items": 7,
+      "distinct_products": 4,
+      "distinct_sellers": 4,
+      "first_order": "2017-07-12T06:48:11",
+      "last_order": "2018-04-19T18:54:32",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_07",
+      "customer_unique_id": "083ca1aa470c280236380973a48f77c6",
+      "is_demo": true,
+      "state": "PB",
+      "orders": 4,
+      "delivered": 3,
+      "open_orders": 1,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 3,
+      "reviewed": 4,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 4,
+      "distinct_products": 4,
+      "distinct_sellers": 4,
+      "first_order": "2017-07-28T04:06:33",
+      "last_order": "2018-08-13T22:19:59",
+      "tags": [
+        "open_order",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "demo_08",
+      "customer_unique_id": "46450c74a0d8c5ca9395da1daac6c120",
+      "is_demo": true,
+      "state": "SC",
+      "orders": 3,
+      "delivered": 1,
+      "open_orders": 0,
+      "canceled": 2,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 3,
+      "commented": 3,
+      "avg_score": 1.0,
+      "items": 1,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-07-24T20:41:01",
+      "last_order": "2018-08-17T20:06:36",
+      "tags": [
+        "canceled",
+        "comment"
+      ]
+    },
+    {
+      "account": "demo_09",
+      "customer_unique_id": "69f2934ad8b50cc05587a94cc7d68fc9",
+      "is_demo": true,
+      "state": "PR",
+      "orders": 3,
+      "delivered": 2,
+      "open_orders": 1,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 3,
+      "commented": 3,
+      "avg_score": 1.0,
+      "items": 3,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-12-01T14:38:00",
+      "last_order": "2018-03-05T18:15:17",
+      "tags": [
+        "open_order",
+        "comment",
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "demo_10",
+      "customer_unique_id": "41d57ab847e5ccbe403f46b07ee577d6",
+      "is_demo": true,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-03-05T21:42:32",
+      "last_order": "2018-08-27T22:59:03",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_01",
+      "customer_unique_id": "0361e980b28826f4d286ac144d9b319a",
+      "is_demo": false,
+      "state": "PR",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 4.5,
+      "items": 4,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-06-30T17:32:03",
+      "last_order": "2018-07-01T18:03:34",
+      "tags": [
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_02",
+      "customer_unique_id": "08f334e84bc7ab7b588cb7fc77dd7f4a",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 1,
+      "open_orders": 0,
+      "canceled": 1,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 1.0,
+      "items": 1,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-07-14T18:19:56",
+      "last_order": "2018-08-15T08:34:42",
+      "tags": [
+        "canceled",
+        "comment"
+      ]
+    },
+    {
+      "account": "user_03",
+      "customer_unique_id": "0abee71cd257861a0944e2a81cea4a50",
+      "is_demo": false,
+      "state": "RJ",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 4.5,
+      "items": 4,
+      "distinct_products": 4,
+      "distinct_sellers": 2,
+      "first_order": "2017-03-12T09:38:04",
+      "last_order": "2017-11-26T09:30:30",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_04",
+      "customer_unique_id": "0bdb6ad22574bad5202df1e92a9aa403",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-02-15T19:59:58",
+      "last_order": "2018-02-15T20:24:30",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_05",
+      "customer_unique_id": "0d997d092f93b5c58d0f9b4bd0643d16",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 4.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-11-25T20:54:39",
+      "last_order": "2017-12-01T20:48:11",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_06",
+      "customer_unique_id": "21560f93adbd9ada040a40909ac8619d",
+      "is_demo": false,
+      "state": "ES",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 4.5,
+      "items": 4,
+      "distinct_products": 3,
+      "distinct_sellers": 2,
+      "first_order": "2017-08-21T13:51:03",
+      "last_order": "2017-11-16T17:36:57",
+      "tags": [
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_07",
+      "customer_unique_id": "26e025af2347c3968f6a578f853a9da2",
+      "is_demo": false,
+      "state": "CE",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 1,
+      "avg_score": 4.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-10-03T14:05:27",
+      "last_order": "2018-05-14T17:21:01",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_08",
+      "customer_unique_id": "297ec5afd18366f5ba27520cc4954151",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 3,
+      "delivered": 3,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 3,
+      "commented": 1,
+      "avg_score": 5.0,
+      "items": 4,
+      "distinct_products": 3,
+      "distinct_sellers": 3,
+      "first_order": "2018-02-16T13:30:10",
+      "last_order": "2018-05-12T21:23:13",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_09",
+      "customer_unique_id": "2b0d2a4ffe3906cd18019c2463cfeee9",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 1,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-06-12T13:07:34",
+      "last_order": "2018-07-03T23:40:16",
+      "tags": [
+        "comment",
+        "repeat_product"
+      ]
+    },
+    {
+      "account": "user_10",
+      "customer_unique_id": "2e7c511f54e9d94776c606007d672a22",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 3,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-04-09T12:55:25",
+      "last_order": "2018-04-10T18:28:31",
+      "tags": [
+        "repeat_product"
+      ]
+    },
+    {
+      "account": "user_11",
+      "customer_unique_id": "30b782a79466007756f170cb5bd6bbd8",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 3,
+      "delivered": 2,
+      "open_orders": 1,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 3,
+      "commented": 2,
+      "avg_score": 3.0,
+      "items": 7,
+      "distinct_products": 3,
+      "distinct_sellers": 3,
+      "first_order": "2017-02-20T19:58:47",
+      "last_order": "2018-07-30T22:09:45",
+      "tags": [
+        "open_order",
+        "comment",
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_12",
+      "customer_unique_id": "37d0b647301742b1b17d627e4c10aeae",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 2.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 1,
+      "first_order": "2017-12-05T19:03:13",
+      "last_order": "2017-12-05T19:03:15",
+      "tags": [
+        "comment"
+      ]
+    },
+    {
+      "account": "user_13",
+      "customer_unique_id": "408aee96c75632a92e5079eee61da399",
+      "is_demo": false,
+      "state": "RJ",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-01-31T14:38:27",
+      "last_order": "2018-06-21T21:02:24",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_14",
+      "customer_unique_id": "4291db0da71914754618cd789aebcd56",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 4.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-05-21T13:59:17",
+      "last_order": "2018-08-01T08:29:38",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_15",
+      "customer_unique_id": "4666e7be827bb14bf746a56f740e62c5",
+      "is_demo": false,
+      "state": "PR",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 1,
+      "first_order": "2017-05-21T07:59:38",
+      "last_order": "2017-05-21T07:59:40",
+      "tags": [
+        "comment"
+      ]
+    },
+    {
+      "account": "user_16",
+      "customer_unique_id": "552fc05a13d28356a38e8b13f64cbe4f",
+      "is_demo": false,
+      "state": "GO",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-09-12T08:37:51",
+      "last_order": "2017-10-30T11:25:08",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_17",
+      "customer_unique_id": "5735fac0e3e12fee0b0545828a977acd",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 3.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-02-21T13:45:39",
+      "last_order": "2017-06-30T14:56:23",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_18",
+      "customer_unique_id": "596f46e4d4b172098ad46d4d7880bcc2",
+      "is_demo": false,
+      "state": "MG",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-03-08T16:01:18",
+      "last_order": "2018-03-30T13:44:59",
+      "tags": [
+        "repeat_product"
+      ]
+    },
+    {
+      "account": "user_19",
+      "customer_unique_id": "5e8f38a9a1c023f3db718edcf926a2db",
+      "is_demo": false,
+      "state": "BA",
+      "orders": 5,
+      "delivered": 5,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 5,
+      "commented": 5,
+      "avg_score": 3.8,
+      "items": 5,
+      "distinct_products": 5,
+      "distinct_sellers": 4,
+      "first_order": "2017-08-21T10:20:23",
+      "last_order": "2018-03-06T14:40:32",
+      "tags": [
+        "comment",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "user_20",
+      "customer_unique_id": "63b4253e688c57bdaa18741b3fea5a01",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-03-11T18:52:10",
+      "last_order": "2018-03-11T18:52:11",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_21",
+      "customer_unique_id": "65859c1624b7642ec285b4a71efd9506",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-01-18T12:23:45",
+      "last_order": "2018-05-01T12:22:52",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_22",
+      "customer_unique_id": "6871b052a835417d6d2e11153e0d3c2c",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-05-10T21:11:07",
+      "last_order": "2018-02-25T15:14:28",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_23",
+      "customer_unique_id": "6e2f539e9e0e323859a81079581db712",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 1,
+      "avg_score": 4.5,
+      "items": 3,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-09-19T09:24:34",
+      "last_order": "2018-04-03T15:26:14",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_24",
+      "customer_unique_id": "85f1c5f9eee209d9dfb0a3e155209511",
+      "is_demo": false,
+      "state": "RS",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-02-28T13:40:34",
+      "last_order": "2018-02-28T13:40:35",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_25",
+      "customer_unique_id": "862b2c6ccf4352c087cd60cdac498b48",
+      "is_demo": false,
+      "state": "PA",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-01-10T11:54:00",
+      "last_order": "2018-08-01T20:30:58",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_26",
+      "customer_unique_id": "a97d43b24d76819903192611aca17914",
+      "is_demo": false,
+      "state": "MG",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 1,
+      "first_order": "2017-12-17T19:40:26",
+      "last_order": "2017-12-29T19:52:03",
+      "tags": [
+        "comment"
+      ]
+    },
+    {
+      "account": "user_27",
+      "customer_unique_id": "aa3bf249b773d47a88cd191c16152086",
+      "is_demo": false,
+      "state": "SC",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 1,
+      "first_order": "2018-03-02T12:58:20",
+      "last_order": "2018-06-28T12:22:47",
+      "tags": [
+        "comment"
+      ]
+    },
+    {
+      "account": "user_28",
+      "customer_unique_id": "bf482716881b0c14af9efda1fc58a649",
+      "is_demo": false,
+      "state": "RJ",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 1.5,
+      "items": 3,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-05-31T10:53:03",
+      "last_order": "2018-03-01T15:16:26",
+      "tags": [
+        "comment",
+        "repeat_product",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_29",
+      "customer_unique_id": "c1977e8e3ea0900e70cd1dd70123d382",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 4,
+      "distinct_products": 4,
+      "distinct_sellers": 2,
+      "first_order": "2017-10-26T11:13:23",
+      "last_order": "2017-12-04T16:58:17",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_30",
+      "customer_unique_id": "c47ec91fad63554dd8fe3e33188faf7d",
+      "is_demo": false,
+      "state": "MG",
+      "orders": 2,
+      "delivered": 1,
+      "open_orders": 0,
+      "canceled": 1,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 1.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2018-07-17T11:16:54",
+      "last_order": "2018-07-17T11:16:54",
+      "tags": [
+        "canceled",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_31",
+      "customer_unique_id": "c4de6c1719eff03b6d30aff09571e272",
+      "is_demo": false,
+      "state": "RJ",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-10-30T15:23:51",
+      "last_order": "2018-07-15T11:28:15",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_32",
+      "customer_unique_id": "d0175fc564515a47e95bcfdf40e6bc07",
+      "is_demo": false,
+      "state": "RS",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 3.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-09-23T22:22:42",
+      "last_order": "2018-06-12T22:21:34",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_33",
+      "customer_unique_id": "daa7bbf7016cc30bf64f97d1db63e5e6",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 1,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 3.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-07-14T09:22:18",
+      "last_order": "2017-07-14T14:04:02",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_34",
+      "customer_unique_id": "dbdfcd1e9de47452f3c9b0229bc0edc3",
+      "is_demo": false,
+      "state": "MG",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 4.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-10-09T10:54:14",
+      "last_order": "2017-10-09T10:54:15",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_35",
+      "customer_unique_id": "de34b16117594161a6a89c50b289d35a",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 6,
+      "delivered": 5,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 1,
+      "installment_orders": 3,
+      "reviewed": 6,
+      "commented": 5,
+      "avg_score": 3.0,
+      "items": 5,
+      "distinct_products": 5,
+      "distinct_sellers": 2,
+      "first_order": "2017-11-03T00:16:32",
+      "last_order": "2018-01-17T23:34:21",
+      "tags": [
+        "unavailable",
+        "comment",
+        "multi_seller",
+        "heavy_buyer"
+      ]
+    },
+    {
+      "account": "user_36",
+      "customer_unique_id": "e87c2e2e5985c5996ec20651a3d50fe7",
+      "is_demo": false,
+      "state": "DF",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-08-18T11:42:37",
+      "last_order": "2017-09-21T14:00:30",
+      "tags": [
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_37",
+      "customer_unique_id": "ecc6d0f3eb9435df737e1f0d9a1c6d3f",
+      "is_demo": false,
+      "state": "SP",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 1,
+      "distinct_sellers": 1,
+      "first_order": "2018-01-30T17:36:43",
+      "last_order": "2018-04-27T17:43:13",
+      "tags": [
+        "comment",
+        "repeat_product"
+      ]
+    },
+    {
+      "account": "user_38",
+      "customer_unique_id": "fc1c735fd279ad7321e7b40a4f9d361f",
+      "is_demo": false,
+      "state": "MG",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 3.5,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 1,
+      "first_order": "2018-02-05T17:16:35",
+      "last_order": "2018-02-05T17:50:38",
+      "tags": []
+    },
+    {
+      "account": "user_39",
+      "customer_unique_id": "fdb2f8a871f180fefdf3ba06bf7ab179",
+      "is_demo": false,
+      "state": "RS",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 2,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-06-06T21:31:50",
+      "last_order": "2017-06-06T21:31:50",
+      "tags": [
+        "comment",
+        "multi_seller"
+      ]
+    },
+    {
+      "account": "user_40",
+      "customer_unique_id": "fed519569d16e690df6f89cb99d4e682",
+      "is_demo": false,
+      "state": "RJ",
+      "orders": 2,
+      "delivered": 2,
+      "open_orders": 0,
+      "canceled": 0,
+      "unavailable": 0,
+      "installment_orders": 2,
+      "reviewed": 2,
+      "commented": 0,
+      "avg_score": 5.0,
+      "items": 2,
+      "distinct_products": 2,
+      "distinct_sellers": 2,
+      "first_order": "2017-12-20T19:10:19",
+      "last_order": "2018-03-18T21:51:49",
+      "tags": [
+        "multi_seller"
+      ]
+    }
+  ]
+}

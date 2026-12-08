@@ -313,7 +313,7 @@ def test_full_replace_without_specific_diff_is_wrong_table():
 
 
 # ---------------------------------------------------------------------------
-# M0 校准回归：9 条真实失败样本，断言修复后的归因标签
+# 修复前 run 校准回归：9 条真实失败样本，断言修复后的归因标签
 # ---------------------------------------------------------------------------
 
 _CLEAR_008_GOLD = (
@@ -459,11 +459,11 @@ _EDGE_008_PRED = (
         (_EDGE_008_GOLD, _EDGE_008_PRED, "wrong_filter"),
     ],
 )
-def test_m0_calibration_regression(gold: str, pred: str, expected: str):
+def test_diag_calibration_regression(gold: str, pred: str, expected: str):
     assert _label(gold, pred) == expected
 
 
-def test_m0_no_wrong_table_for_superset_or_replaced_cases():
+def test_diag_no_wrong_table_for_superset_or_replaced_cases():
     """核心修复目标：SC-009 涉及的 3 条样本不再被归因为 wrong_table。"""
     for gold, pred in [
         (_AMBIGUOUS_002_GOLD, _AMBIGUOUS_002_PRED),

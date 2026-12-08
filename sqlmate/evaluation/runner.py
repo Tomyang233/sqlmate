@@ -172,7 +172,8 @@ def evaluate_one(
 
     started = time.perf_counter()
     try:
-        generation = generate_sql(question, model)
+        identity = sample.customer_unique_id if sample.scope == "customer" else None
+        generation = generate_sql(question, model, customer_unique_id=identity)
     except Exception as exc:
         latency = time.perf_counter() - started
         label = f"llm_error: {type(exc).__name__}"
@@ -340,6 +341,8 @@ def _to_record(index: int, sample: EvalSample, item: EvalItem) -> dict[str, Any]
             "category": sample.category,
             "difficulty": sample.difficulty,
             "split": sample.split,
+            "scope": sample.scope,
+            "customer_unique_id": sample.customer_unique_id,
             "expected_error": expected_error,
             "tables": list(sample.tables),
             "operators": list(sample.operators),
@@ -370,7 +373,7 @@ def evaluate_file(
     path: str | Path,
     limit: int | None = None,
     *,
-    stage: str = "m0",
+    stage: str = "diag",  # diag=诊断/冒烟；阶段基线需显式传 m0/m1/m2/m3
     save: bool | None = None,
     run_dir: str | Path | None = None,
     on_run_created: Callable[[Path], None] | None = None,

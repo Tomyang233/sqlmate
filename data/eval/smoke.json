@@ -2,51 +2,121 @@
   {
     "id": "q01",
     "question": "一共有多少个订单？",
-    "gold_sql": "SELECT count(*) AS n FROM orders"
+    "gold_sql": "SELECT count(*) AS n FROM orders",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count"
+    ]
   },
   {
     "id": "q02",
     "question": "每种订单状态分别有多少个订单？",
-    "gold_sql": "SELECT order_status, count(*) AS n FROM orders GROUP BY order_status"
+    "gold_sql": "SELECT order_status, count(*) AS n FROM orders GROUP BY order_status",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by"
+    ]
   },
   {
     "id": "q03",
     "question": "2018 年下单的订单数量是多少？",
-    "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2018-01-01' AND order_purchase_timestamp < '2019-01-01'"
+    "gold_sql": "SELECT count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2018-01-01' AND order_purchase_timestamp < '2019-01-01'",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "time_filter"
+    ]
   },
   {
     "id": "q04",
     "question": "所有支付记录的平均支付金额是多少？",
-    "gold_sql": "SELECT avg(payment_value) AS avg_value FROM order_payments"
+    "gold_sql": "SELECT avg(payment_value) AS avg_value FROM order_payments",
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "avg"
+    ]
   },
   {
     "id": "q05",
     "question": "每种支付方式的平均分期数是多少？",
-    "gold_sql": "SELECT payment_type, avg(payment_installments) AS avg_installments FROM order_payments GROUP BY payment_type"
+    "gold_sql": "SELECT payment_type, avg(payment_installments) AS avg_installments FROM order_payments GROUP BY payment_type",
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "avg",
+      "group_by"
+    ]
   },
   {
     "id": "q06",
     "question": "每个州的卖家数量分别是多少？",
-    "gold_sql": "SELECT seller_state, count(*) AS n FROM sellers GROUP BY seller_state"
+    "gold_sql": "SELECT seller_state, count(*) AS n FROM sellers GROUP BY seller_state",
+    "tables": [
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "group_by"
+    ]
   },
   {
     "id": "q07",
     "question": "所有评价的平均评分是多少？",
-    "gold_sql": "SELECT avg(review_score) AS avg_score FROM order_reviews"
+    "gold_sql": "SELECT avg(review_score) AS avg_score FROM order_reviews",
+    "tables": [
+      "order_reviews"
+    ],
+    "operators": [
+      "avg"
+    ]
   },
   {
     "id": "q08",
     "question": "2017 年每个月的订单数量分别是多少？",
-    "gold_sql": "SELECT date_trunc('month', order_purchase_timestamp) AS month, count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2017-01-01' AND order_purchase_timestamp < '2018-01-01' GROUP BY 1"
+    "gold_sql": "SELECT date_trunc('month', order_purchase_timestamp) AS month, count(*) AS n FROM orders WHERE order_purchase_timestamp >= '2017-01-01' AND order_purchase_timestamp < '2018-01-01' GROUP BY 1",
+    "tables": [
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "date_trunc",
+      "group_by",
+      "time_filter"
+    ]
   },
   {
     "id": "q09",
     "question": "每个州客户产生的订单数量是多少？",
-    "gold_sql": "SELECT c.customer_state, count(*) AS n FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.customer_state"
+    "gold_sql": "SELECT c.customer_state, count(*) AS n FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.customer_state",
+    "tables": [
+      "customers",
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join"
+    ]
   },
   {
     "id": "q10",
     "question": "商品的平均重量（克）是多少？",
-    "gold_sql": "SELECT avg(product_weight_g) AS avg_weight FROM products"
+    "gold_sql": "SELECT avg(product_weight_g) AS avg_weight FROM products",
+    "tables": [
+      "products"
+    ],
+    "operators": [
+      "avg"
+    ]
   }
 ]

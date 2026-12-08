@@ -1,12 +1,16 @@
 -- OLIST 9 张表结构
 -- 说明：字段名保持与原始 CSV 一致（产品表沿用源数据的 lenght 拼写）
 -- 本文件只建表，不建外键；外键和索引在 03_indexes.sql 中导入完成后创建
+-- 城市列由 scripts/normalize_olist.py 归一化为小写 ASCII，并用 COLLATE "C" 固定排序
 
 CREATE TABLE customers (
     customer_id              text PRIMARY KEY,
     customer_unique_id       text NOT NULL,
     customer_zip_code_prefix varchar(5),
-    customer_city            text,
+    customer_city            text COLLATE "C"
+        CONSTRAINT customers_city_ascii CHECK (
+            customer_city IS NULL OR customer_city ~ '^[a-z0-9'' -]+$'
+        ),
     customer_state           varchar(2)
 );
 
@@ -69,7 +73,10 @@ CREATE TABLE products (
 CREATE TABLE sellers (
     seller_id              text PRIMARY KEY,
     seller_zip_code_prefix varchar(5),
-    seller_city            text,
+    seller_city            text COLLATE "C"
+        CONSTRAINT sellers_city_ascii CHECK (
+            seller_city IS NULL OR seller_city ~ '^[a-z0-9'' -]+$'
+        ),
     seller_state           varchar(2)
 );
 
@@ -78,7 +85,10 @@ CREATE TABLE geolocation (
     geolocation_zip_code_prefix varchar(5),
     geolocation_lat             double precision,
     geolocation_lng             double precision,
-    geolocation_city            text,
+    geolocation_city            text COLLATE "C"
+        CONSTRAINT geolocation_city_ascii CHECK (
+            geolocation_city IS NULL OR geolocation_city ~ '^[a-z0-9'' -]+$'
+        ),
     geolocation_state           varchar(2)
 );
 
