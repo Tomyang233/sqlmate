@@ -17,6 +17,7 @@ def _fake_evaluate(captured: dict):
         save=None,
         run_dir=None,
         resume=False,
+        business_semantics=False,
         on_run_created=None,
     ):
         captured.update(
@@ -27,6 +28,7 @@ def _fake_evaluate(captured: dict):
             save=save,
             run_dir=run_dir,
             resume=resume,
+            business_semantics=business_semantics,
         )
         if save and on_run_created is not None:
             on_run_created(Path("/tmp/fake-run"))
@@ -59,6 +61,7 @@ def test_cli_forwards_arguments(monkeypatch):
         "save": True,
         "run_dir": "/tmp/out",
         "resume": False,
+        "business_semantics": False,
     }
 
 
@@ -106,6 +109,35 @@ def test_cli_resume_requires_run_dir(monkeypatch):
 
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--file", "x.json", "--resume"])
+
+    assert excinfo.value.code == 2
+    assert captured == {}
+
+
+def test_cli_forwards_business_semantics(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert (
+        cli.main(
+            ["--file", "x.json", "--split", "dev", "--stage", "m1", "--business-semantics"]
+        )
+        == 0
+    )
+
+    assert captured["business_semantics"] is True
+
+
+def test_cli_resume_rejects_no_save(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(
+            ["--file", "x.json", "--run-dir", "/tmp/run", "--resume", "--no-save"]
+        )
 
     assert excinfo.value.code == 2
     assert captured == {}

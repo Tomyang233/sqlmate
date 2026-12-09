@@ -1,16 +1,24 @@
-# 评测集覆盖矩阵与补题配额（1.1.2）
+# 评测集覆盖矩阵与补题配额（阶段 1.1）
 
 > 基于 2026-12-06 的 `data/eval/gold.json`（30 条）统计。
 > 本文只定义**补题配额**，不改变评测协议；所有新增样本仍以 gold 校验与字段规范为准。
 > 现有 30 条固定进 dev，不参与 test 切分。
-> 总量目标 200 条（Clear 120 / Ambiguous 50 / Edge 30）：Ambiguous / Edge 配额不变，仅 Clear 从 150 缩至 120；填表操作见 `dataset_authoring_guide.md`。
-> 2026-12-08 实际并入 207 条（Clear 127 / Ambiguous 50 / Edge 30）：比目标多 7 条，
-> 为 3 条 D 组补充（`clear_121`~`123`）与 4 条 id 冲突题（已改号 `clear_124`~`127`）。
-> 切分结果 dev 140 / test 67，test 已封存。
+> 填表操作见 `dataset_authoring_guide.md`。
+
+## 样本规模演进
+
+| 版本 | 规模 | 构成 | 说明 |
+|---|---:|---|---|
+| DEMO | 30 | Clear 10 / Ambiguous 10 / Edge 10 | 诊断冒烟集，固定进 dev |
+| 正式库目标 | 200 | Clear 120 / Ambiguous 50 / Edge 30 | 补题配额；Ambiguous / Edge 不变，Clear 从 150 缩至 120 |
+| 建库期追加 | 200 + 3 = 203 | Clear 123 / Ambiguous 50 / Edge 30 | 库未建完时提前补入 3 条 D 组反连接题（`clear_121`～`123`） |
+| 当前 | 207 | Clear 127 / Ambiguous 50 / Edge 30 | 另有 4 条 id 冲突题改号并入（`clear_124`～`127`）；dev 140 / test 67，test 已封存 |
+
+> 数量差异来自补充新情况与合并冲突，不是重复计数；后续样本 ID 只追加、不重排。
 
 ## 1. 总量与目标
 
-| 子集 | 现有 | 目标 | 新增 |
+| 子集 | DEMO | 目标 | 新增 |
 |---|---|---|---|
 | Clear | 10 | 120 | +110 |
 | Ambiguous | 10 | 50 | +40 |
@@ -28,7 +36,7 @@
 
 目标占比：simple 33.0% / medium 47.0% / hard 20.0%。
 实际 207 条：simple 62（30.0%）/ medium 102（49.3%）/ hard 43（20.8%）。
-现有 hard 仅 2 条（6.7%），扩集要明显补 hard，但不按模型答对率调难度。
+DEMO hard 仅 2 条（6.7%），扩集要明显补 hard，但不按模型答对率调难度。
 
 ## 3. 表覆盖矩阵
 
@@ -146,14 +154,14 @@ Edge 只放**执行错误陷阱**，不放高阶语义陷阱（语义陷阱归 C
 
 | 步骤 | 批次 | 数量 | 重点 |
 |---|---|---|---|
-| 1.1.3 Clear | a | 28 | simple 12 / medium 13 / hard 3；补 sellers、translation |
-| 1.1.3 Clear | b | 28 | simple 12 / medium 12 / hard 4；补 geolocation、reviews |
-| 1.1.3 Clear | c | 27 | simple 9 / medium 12 / hard 6；补 having、min/max、case_when |
-| 1.1.3 Clear | d | 27 | simple 9 / medium 11 / hard 7；补多表、subquery、时间口径 |
-| 1.1.4 Ambiguous | a | 20 | 覆盖 time_* 与 amount_* 槽位 |
-| 1.1.4 Ambiguous | b | 20 | 覆盖 grain / status / null / review 槽位 |
-| 1.1.5 Edge | a | 10 | column_not_found、table_not_allowed、syntax_error |
-| 1.1.5 Edge | b | 10 | undefined_function、grouping_error、ambiguous_column、cardinality/type |
+| 阶段 1.1 Clear | a | 28 | simple 12 / medium 13 / hard 3；补 sellers、translation |
+| 阶段 1.1 Clear | b | 28 | simple 12 / medium 12 / hard 4；补 geolocation、reviews |
+| 阶段 1.1 Clear | c | 27 | simple 9 / medium 12 / hard 6；补 having、min/max、case_when |
+| 阶段 1.1 Clear | d | 27 | simple 9 / medium 11 / hard 7；补多表、subquery、时间口径 |
+| 阶段 1.1 Ambiguous | a | 20 | 覆盖 time_* 与 amount_* 槽位 |
+| 阶段 1.1 Ambiguous | b | 20 | 覆盖 grain / status / null / review 槽位 |
+| 阶段 1.1 Edge | a | 10 | column_not_found、table_not_allowed、syntax_error |
+| 阶段 1.1 Edge | b | 10 | undefined_function、grouping_error、ambiguous_column、cardinality/type |
 
 2026-12-08 追加 D 组补充 3 条反连接题（`clear_121` ~ `clear_123`），D 组实际 30 条；
 Clear 新增样本 110 → 117，实际并入 207 条（Clear 127）。多出的 4 条来自

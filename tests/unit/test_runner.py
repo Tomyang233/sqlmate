@@ -52,7 +52,7 @@ def _patch_pipeline(monkeypatch) -> None:
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT 1",
             raw="SELECT 1",
             latency_s=0.01,
@@ -108,11 +108,33 @@ def test_evaluate_file_forwards_split_and_artifact_options(monkeypatch, tmp_path
     assert kwargs["stage"] == "m1"
     assert kwargs["limit"] == 2
     assert kwargs["run_dir"] == "/tmp/custom-run"
+    assert kwargs["business_semantics"] is False
 
     assert created == [Path("/tmp/fake-run")]
     assert FakeRecorder.last is not None
     assert len(FakeRecorder.last.records) == 2
     assert FakeRecorder.last.summary["total"] == 2
+
+
+def test_evaluate_file_forwards_business_semantics(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    flags: list[bool] = []
+
+    def fake_generate(
+        question, model, customer_unique_id=None, business_semantics=False
+    ):
+        flags.append(business_semantics)
+        return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
+
+    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    path = _write_dataset(tmp_path, splits=("dev", "dev"))
+
+    runner.evaluate_file(
+        path, split="dev", stage="m1", save=True, business_semantics=True
+    )
+
+    assert FakeRecorder.created_kwargs["business_semantics"] is True
+    assert flags == [True, True]
 
 
 def test_evaluate_file_filters_by_split(monkeypatch, tmp_path):
@@ -172,7 +194,7 @@ def _sample(gold_sql: str = "SELECT count(*) FROM orders") -> EvalSample:
 def test_evaluate_one_forwards_customer_identity(monkeypatch):
     identities: list[str | None] = []
 
-    def fake_generate(question, model, customer_unique_id=None):
+    def fake_generate(question, model, customer_unique_id=None, business_semantics=False):
         identities.append(customer_unique_id)
         return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
 
@@ -197,11 +219,33 @@ def test_evaluate_one_forwards_customer_identity(monkeypatch):
     assert identities == ["abc123", None]
 
 
+def test_evaluate_one_forwards_business_semantics(monkeypatch):
+    flags: list[bool] = []
+
+    def fake_generate(
+        question, model, customer_unique_id=None, business_semantics=False
+    ):
+        flags.append(business_semantics)
+        return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
+
+    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(
+        runner,
+        "execute_sql",
+        lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
+    )
+
+    runner.evaluate_one(_sample(), {}, model=object(), business_semantics=True)
+    runner.evaluate_one(_sample(), {}, model=object())
+
+    assert flags == [True, False]
+
+
 def test_evaluate_one_attributes_semantic_failure(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM customers", raw="SELECT count(*) FROM customers", latency_s=0.01
         ),
     )
@@ -234,7 +278,7 @@ def test_evaluate_one_attributes_execution_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT nope FROM orders", raw="SELECT nope FROM orders", latency_s=0.01
         ),
     )
@@ -249,9 +293,12 @@ def test_evaluate_one_attributes_execution_error(monkeypatch):
     result = runner.evaluate_one(_sample(), {}, model=object())
 
     assert result.failure_type == "execution"
+    assert result.execution_ok is False
     assert result.attribution is not None
     assert result.attribution.label == "column_not_found"
     assert result.attribution.source == "sandbox"
+    assert result.attribution.detail == 'column "nope" does not exist'
+    assert result.attempts[0]["ex"] is False
     assert result.attempts[0]["attempt"] == 1
     assert result.attempts[0]["attribution"]["label"] == "column_not_found"
 
@@ -260,7 +307,7 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
         ),
     )
@@ -281,12 +328,16 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
     assert result.failure_type == "gold"
     assert result.attribution is not None
     assert result.attribution.label == "gold_error: syntax_error"
+    assert result.attribution.detail == "bad gold"
     assert result.attempts[0]["attempt"] == 1
 
 
 def test_evaluate_one_records_generation_error_attempt(monkeypatch):
     def fake_generate(
-        question: str, model: object, customer_unique_id: str | None = None
+        question: str,
+        model: object,
+        customer_unique_id: str | None = None,
+        business_semantics: bool = False,
     ) -> Generation:
         raise RuntimeError("gateway down")
 
@@ -301,6 +352,7 @@ def test_evaluate_one_records_generation_error_attempt(monkeypatch):
     assert attempt["attempt"] == 1
     assert attempt["error_code"] == "llm_error: RuntimeError"
     assert attempt["execution_ok"] is False
+    assert attempt["ex"] is False
     assert attempt["attribution"]["failure_type"] == "generation"
 
     record = runner._to_record(1, sample, result)
@@ -312,7 +364,7 @@ def test_evaluate_one_exact_match_has_no_attribution(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
         ),
     )
@@ -329,6 +381,42 @@ def test_evaluate_one_exact_match_has_no_attribution(monkeypatch):
     assert result.attribution is None
     assert result.attempts[0]["attempt"] == 1
     assert result.attempts[0]["attribution"] is None
+
+
+def test_evaluate_one_keeps_raw_output_at_truncation_boundary(monkeypatch):
+    raw = "x" * runner.MAX_RAW_CHARS
+    monkeypatch.setattr(
+        runner,
+        "generate_sql",
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
+            sql="SELECT 1", raw=raw, latency_s=0.01
+        ),
+    )
+    monkeypatch.setattr(
+        runner,
+        "execute_sql",
+        lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
+    )
+
+    result = runner.evaluate_one(_sample(), {}, model=object())
+
+    assert result.raw_truncated is False
+
+
+def test_evaluate_file_marks_recorder_failed_on_exception(monkeypatch, tmp_path):
+    class BoomRecorder(FakeRecorder):
+        def record_item(self, record):
+            raise RuntimeError("boom")
+
+    _patch_pipeline(monkeypatch)
+    monkeypatch.setattr(runner, "RunRecorder", BoomRecorder)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        runner.evaluate_file(path, split="dev", save=True)
+
+    assert BoomRecorder.last is not None
+    assert isinstance(BoomRecorder.last.failed, RuntimeError)
 
 
 def test_cached_execute_reuses_cached_result(monkeypatch):
@@ -496,7 +584,7 @@ def test_evaluate_one_copies_expected_error(monkeypatch):
     monkeypatch.setattr(
         runner,
         "generate_sql",
-        lambda question, model, customer_unique_id=None: Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01),
+        lambda question, model, customer_unique_id=None, business_semantics=False: Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01),
     )
     monkeypatch.setattr(
         runner,
@@ -786,7 +874,7 @@ def test_item_from_record_roundtrip():
 def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
     calls: list[str] = []
 
-    def fake_generate(question, model, customer_unique_id=None):
+    def fake_generate(question, model, customer_unique_id=None, business_semantics=False):
         calls.append(question)
         return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
 
