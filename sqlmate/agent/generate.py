@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from ..execution.schema import render_schema
 from ..llm import create_chat_model
+from .business_semantics import BUSINESS_SEMANTICS
 
 SYSTEM_PROMPT = """你是 PostgreSQL 专家。请根据给定 schema，把用户问题转换成一条可执行的 SQL。
 
@@ -25,7 +26,12 @@ SYSTEM_PROMPT = """你是 PostgreSQL 专家。请根据给定 schema，把用户
 """
 
 
-def build_user_prompt(question: str, customer_unique_id: str | None = None) -> str:
+def build_user_prompt(
+    question: str,
+    customer_unique_id: str | None = None,
+    *,
+    business_semantics: bool = False,
+) -> str:
     parts = [f"### Schema\n{render_schema()}"]
     if customer_unique_id:
         parts.append(
@@ -33,6 +39,8 @@ def build_user_prompt(question: str, customer_unique_id: str | None = None) -> s
             f"customer_unique_id: {customer_unique_id}\n"
             "只能查询该用户自己的数据。"
         )
+    if business_semantics:
+        parts.append(BUSINESS_SEMANTICS)
     parts.append(f"### 问题\n{question}")
     return "\n\n".join(parts)
 
@@ -109,10 +117,13 @@ def generate_sql(
     question: str,
     model: Any | None = None,
     customer_unique_id: str | None = None,
+    *,
+    business_semantics: bool = False,
 ) -> Generation:
     """调用模型生成 SQL，返回清洗后的 SQL 和原始输出。
 
-    customer_unique_id 非空时注入当前登录用户身份，用于 scope=customer 样本。
+    customer_unique_id 非空时注入当前登录用户身份，用于 scope=customer 样本；
+    business_semantics 为 True 时在 user prompt 中追加统一业务口径（A1 实验组）。
     """
     if model is None:
         model = create_chat_model(streaming=False, enable_thinking=False)
@@ -121,7 +132,13 @@ def generate_sql(
     response = model.invoke(
         [
             SystemMessage(content=SYSTEM_PROMPT),
-            HumanMessage(content=build_user_prompt(question, customer_unique_id)),
+            HumanMessage(
+                content=build_user_prompt(
+                    question,
+                    customer_unique_id,
+                    business_semantics=business_semantics,
+                )
+            ),
         ]
     )
     latency = time.perf_counter() - started

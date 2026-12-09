@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import urlparse
 
+from ..agent.business_semantics import business_semantics_hash
 from ..agent.generate import SYSTEM_PROMPT
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
@@ -152,6 +153,7 @@ def _build_meta(
     stage: str,
     split: str | None,
     limit: int | None,
+    business_semantics: bool,
     settings: Settings,
 ) -> dict[str, Any]:
     dsn = urlparse(settings.sqlmate_dsn)
@@ -194,6 +196,8 @@ def _build_meta(
             "dependencies": _dependency_versions(),
             "schema_hash": sha256_text(render_schema()),
             "system_prompt_hash": sha256_text(SYSTEM_PROMPT),
+            # 关闭口径注入时为 None，用于区分 A0 可复现 prompt 与 A1 口径组
+            "business_semantics_hash": business_semantics_hash() if business_semantics else None,
         },
         "usage": {"input_tokens": None, "output_tokens": None, "total_tokens": None},
     }
@@ -218,6 +222,7 @@ class RunRecorder:
         limit: int | None = None,
         run_dir: str | Path | None = None,
         resume: bool = False,
+        business_semantics: bool = False,
         root: str | Path | None = None,
         settings: Settings | None = None,
     ) -> "RunRecorder":
@@ -259,6 +264,13 @@ class RunRecorder:
                 raise ValueError(
                     f"stage 与 run.json 不一致：{meta.get('stage')!r} != {stage!r}"
                 )
+            expected_semantics_hash = business_semantics_hash() if business_semantics else None
+            recorded_semantics_hash = (meta.get("code") or {}).get("business_semantics_hash")
+            if recorded_semantics_hash != expected_semantics_hash:
+                raise ValueError(
+                    "业务口径开关与 run.json 不一致，不能续跑："
+                    f"{recorded_semantics_hash!r} != {expected_semantics_hash!r}"
+                )
             meta["status"] = "running"
             meta["finished_at"] = None
             meta.pop("error", None)
@@ -278,6 +290,7 @@ class RunRecorder:
             stage=stage,
             split=split,
             limit=limit,
+            business_semantics=business_semantics,
             settings=resolved_settings,
         )
         recorder = cls(target, meta)

@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
+from sqlmate.agent import generate as generate_module
+from sqlmate.agent.business_semantics import BUSINESS_SEMANTICS
 from sqlmate.agent.generate import build_user_prompt, extract_token_usage, generate_sql
+from sqlmate.execution.schema import render_schema
 
 
 class FakeModel:
@@ -53,6 +56,7 @@ def test_generate_sql_captures_tokens():
     )
     generation = generate_sql("一共有多少个订单？", model=model)
     assert generation.sql == "SELECT count(*) FROM orders"
+    assert BUSINESS_SEMANTICS not in model.messages[-1].content
     assert generation.tokens == {
         "input_tokens": 100,
         "output_tokens": 20,
@@ -79,3 +83,45 @@ def test_generate_sql_forwards_identity_to_prompt():
     generate_sql("我的订单有多少？", model=model, customer_unique_id="abc123")
 
     assert "customer_unique_id: abc123" in model.messages[-1].content
+
+
+def test_build_user_prompt_without_business_semantics_is_verbatim_m0():
+    question = "一共有多少个订单？"
+
+    prompt = build_user_prompt(question)
+
+    assert prompt == f"### Schema\n{render_schema()}\n\n### 问题\n{question}"
+    assert "### 业务口径" not in prompt
+
+
+def test_build_user_prompt_injects_business_semantics():
+    question = "一共有多少个订单？"
+
+    prompt = build_user_prompt(question, business_semantics=True)
+
+    assert BUSINESS_SEMANTICS in prompt
+    assert prompt.replace(BUSINESS_SEMANTICS + "\n\n", "", 1) == build_user_prompt(question)
+    assert prompt.index("### Schema") < prompt.index("### 业务口径") < prompt.index("### 问题")
+
+
+def test_generate_sql_forwards_business_semantics():
+    model = FakeModel("SELECT 1")
+
+    generate_sql("一共有多少个订单？", model=model, business_semantics=True)
+
+    assert BUSINESS_SEMANTICS in model.messages[-1].content
+
+
+def test_generate_sql_uses_frozen_generation_options(monkeypatch):
+    captured: dict = {}
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        return FakeModel("SELECT 1")
+
+    monkeypatch.setattr(generate_module, "create_chat_model", fake_create)
+
+    generation = generate_sql("一共有多少个订单？")
+
+    assert captured == {"streaming": False, "enable_thinking": False}
+    assert 0 <= generation.latency_s < 5

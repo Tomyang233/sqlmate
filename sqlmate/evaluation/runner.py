@@ -145,6 +145,8 @@ def evaluate_one(
     sample: EvalSample,
     gold_cache: dict[str, SandboxResult],
     model: Any | None = None,
+    *,
+    business_semantics: bool = False,
 ) -> EvalItem:
     question = sample.question
     gold_sql = sample.gold_sql
@@ -175,7 +177,12 @@ def evaluate_one(
     started = time.perf_counter()
     try:
         identity = sample.customer_unique_id if sample.scope == "customer" else None
-        generation = generate_sql(question, model, customer_unique_id=identity)
+        generation = generate_sql(
+            question,
+            model,
+            customer_unique_id=identity,
+            business_semantics=business_semantics,
+        )
     except Exception as exc:
         latency = time.perf_counter() - started
         label = f"llm_error: {type(exc).__name__}"
@@ -424,6 +431,7 @@ def evaluate_file(
     save: bool | None = None,
     run_dir: str | Path | None = None,
     resume: bool = False,
+    business_semantics: bool = False,  # A1 口径组开关；默认关闭以复现 M0 prompt
     on_run_created: Callable[[Path], None] | None = None,
 ) -> list[EvalItem]:
     settings = get_settings()
@@ -465,6 +473,7 @@ def evaluate_file(
             limit=limit,
             run_dir=run_dir,
             resume=resume,
+            business_semantics=business_semantics,
             settings=settings,
         )
         if resume:
@@ -489,7 +498,12 @@ def evaluate_file(
         )
         for offset, sample in enumerate(pending, start=1):
             index = completed_count + offset
-            result = evaluate_one(sample, gold_cache, model)
+            result = evaluate_one(
+                sample,
+                gold_cache,
+                model,
+                business_semantics=business_semantics,
+            )
             results.append(result)
             if recorder is not None:
                 recorder.record_item(_to_record(index, sample, result))

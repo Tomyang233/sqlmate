@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+from sqlmate.agent.business_semantics import business_semantics_hash
 from sqlmate.evaluation.artifacts import RunRecorder, result_hash
 from sqlmate.evaluation.dataset import EvalSample
 from sqlmate.settings import Settings
@@ -77,6 +80,95 @@ def test_run_recorder_uses_settings_artifacts_dir(tmp_path):
     assert recorder.run_dir.parent == tmp_path / "runs"
     meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
     assert meta["model"]["enable_thinking"] is True
+    assert meta["model"]["base_url"] == "aigw.dlut.edu.cn"
+
+
+def test_run_recorder_refuses_existing_items_without_resume(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    recorder.items_path.write_text("", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="已有 items.jsonl"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            settings=_settings(),
+        )
+
+
+def test_resume_rejects_missing_run_json(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+    (recorder.run_dir / "run.json").unlink()
+
+    with pytest.raises(ValueError, match="缺少 run.json"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+        )
+
+
+def test_resume_rejects_stage_mismatch(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m0",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+
+    with pytest.raises(ValueError, match="stage"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            stage="m1",
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+        )
+
+
+def test_resume_keeps_matching_business_semantics_run(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m1",
+        root=tmp_path / "runs",
+        settings=_settings(),
+        business_semantics=True,
+    )
+
+    resumed = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        stage="m1",
+        run_dir=recorder.run_dir,
+        resume=True,
+        settings=_settings(),
+        business_semantics=True,
+    )
+
+    assert resumed.meta["code"]["business_semantics_hash"] == business_semantics_hash()
 
 
 def test_run_recorder_writes_all_artifacts(tmp_path):
@@ -125,6 +217,55 @@ def test_run_recorder_writes_all_artifacts(tmp_path):
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["run_id"] == meta["run_id"]
     assert "无失败样本" in (run_dir / "failures.md").read_text(encoding="utf-8")
+
+
+def test_run_recorder_records_business_semantics_hash_only_when_enabled(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    enabled = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "enabled",
+        settings=_settings(),
+        business_semantics=True,
+    )
+    disabled = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "disabled",
+        settings=_settings(),
+    )
+
+    enabled_meta = json.loads((enabled.run_dir / "run.json").read_text(encoding="utf-8"))
+    disabled_meta = json.loads((disabled.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert enabled_meta["code"]["business_semantics_hash"] == business_semantics_hash()
+    assert disabled_meta["code"]["business_semantics_hash"] is None
+
+
+def test_resume_rejects_changed_business_semantics_switch(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        split="dev",
+        stage="m1",
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+
+    with pytest.raises(ValueError, match="业务口径开关"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            split="dev",
+            stage="m1",
+            run_dir=recorder.run_dir,
+            resume=True,
+            business_semantics=True,
+            settings=_settings(),
+        )
 
 
 def test_run_id_includes_stage_split_and_sample_count(tmp_path):

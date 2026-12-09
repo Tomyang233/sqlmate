@@ -1,9 +1,15 @@
 # 当前状态
 
-> 更新于 2026-12-08。易变内容，每次阶段性工作后覆盖更新。
+> 更新于 2026-12-09。易变内容，每次阶段性工作后覆盖更新。
 
 ## 已完成
 
+- 数据集元数据审计：`scripts/analyze_eval_distribution.py` 输出基础分布、交叉表、
+  表/算子与分类字段的 Cramér’s V、稀疏程度和覆盖空缺；缺省 scope 按 global 处理。
+  `--output artifacts/dataset_audits/` 保存带时间、输入 SHA-256 的独立 Markdown / JSON 报告，
+  用于后续扩集前后比较；不执行 SQL、不加载模型，不据此调整封存 test。
+  验证：新增 4 项单测通过，207 条元数据统计与报告序列化通过。
+  当前执行环境缺少 uv，目录写入受限；完整测试和报告文件落盘尚未验证。
 - OLIST 9 个 CSV 快照与 sha256 清单（`data/manifest.md`）
 - PostgreSQL 16 + pgvector 容器 `sqlmate-pg`，9 表导入约 155 万行
 - 只读账号 `olist_ro`（5s 超时 + 只读事务）
@@ -20,12 +26,12 @@
   固定取首轮，终态单独记录；已用双轮构造单测覆盖"首轮错、终态对"和"终态失败但首轮有记录"
 - gold 口径备注：30 条样本全部补齐结构化 `semantics`（金额 / 时间 / 客户粒度 /
   订单状态 / 行粒度 / NULL 口径），校验 30/30 通过；已写入逐题产物与失败清单
-- **阶段 1.1.1 完成**：30 条字段补齐（difficulty / tables / operators / semantics /
+- **阶段 1.1 · 字段补齐完成**：30 条字段补齐（difficulty / tables / operators / semantics /
   ambiguity / expected_error），修正重复口径维度与算子漏标/误标，标注 ambiguous_004 与
   edge_006 的重复 SQL 定位、clear_008 与 edge_008 的同型关系；TopN 边界
   （clear_004/005/010、ambiguous_002/005/009、edge_003）核对无并列；30 条全部标记
   `split=dev`，gold 校验 30/30 通过
-- **阶段 1.1.2 完成**：覆盖矩阵与补题配额落盘 `docs/coverage.md`。现状缺口：
+- **阶段 1.1 · 覆盖矩阵与补题配额完成**：覆盖矩阵与补题配额落盘 `docs/coverage.md`。现状缺口：
   `geolocation` 0 条、`sellers` / 品类翻译各 1 条、`min` / `having` 0 条、
   hard 仅 6.7%、edge 错误码 80% 集中于 `column_not_found`；新增配额
   Clear +110 / Ambiguous +40 / Edge +20（总量从 230 调至 200，仅缩减 Clear）
@@ -140,6 +146,82 @@
   新增 `tests/integration/test_eval_regressions.py` 固化 M0 的 clear_001 / clear_009 /
   ambiguous_001 三条判定结论；`attribution.py` 抽样变异 58.3%（12/221），
   2 个异常分支未覆盖，列为后续补测项。测试要求写入 `evaluation.md` 与 `AGENTS.md`
+- **M1 实验协议冻结（2026-12-09）**：`docs/evaluation.md` 新增「阶段 3 · M1 实验协议」，
+  `docs/decisions.md` 新增 D13。A0 复用 M0，A1 仅增加统一业务口径且必做；A2 仅在
+  检索可解决的 schema 错误或 token / 延迟瓶颈得到确认后启动；A3 few-shot 可选且必须
+  leave-one-out。模型、seed、温度、dev 140、单轮及 M0 计分规则保持不变，新增
+  `business_semantics_hash` 约束；G3 要求 EX 净提升、目标失败减少、逐题退化可解释，
+  并报告成对 bootstrap 95% 置信区间，全程不使用 test
+- **M1 · 阶段 3.3 业务口径 v1 冻结（2026-12-09）**：新增 `sqlmate/agent/business_semantics.py`
+  作为口径文本唯一来源，版本 `v1`、1041 字符，`business_semantics_hash` 为
+  `f21fcc26…934d5f61`。正文合并 3.2.1～3.2.4 的五组通用规则：订单状态与签收、
+  分类维度与空值、输出列与数值表示、时间口径、聚合粒度与连接；相对窗口、粒度、金额
+  来源与 NULL 歧义仍排除在 A1 之外。泄漏审查与哈希锁定固化为
+  `tests/unit/test_business_semantics.py`（无样本 ID、无 32 位客户标识、无逐题 SQL、
+  无具体品类值），4 条测试通过。冻结约束写入 `docs/evaluation.md`「业务口径 v1」；
+  文本尚未接入 `generate.py`；阶段 3.4 负责可开关注入、M0 prompt 逐字复现单测与 `run.json`
+  哈希记录
+- **M1 · 阶段 3.2.4 时间口径通用定义（2026-12-09）**：完成三张规则卡，写入 `docs/spotchecks.md`
+  SC-011。规则为：按业务事件选择时间字段（下单 / 签收 / 预计送达 / 获批 / 发货截止），
+  金额与订单未指定时按下单时间归属；绝对区间统一 `>= start AND < end`，禁用 `BETWEEN`
+  与 `<=` 上界；“最近一个月”“各个时间段”的窗口长度与粒度明确留给 M2，不在 A1 设默认。
+  全量反查 dev gold：时间字段使用以 `order_purchase_timestamp` 为主（55 条），绝对区间
+  45 条全部半开，无 `BETWEEN`、无时间字段 `<=`；本批未改 prompt、评测集或裁决代码，
+  未使用 test
+- **M1 · 阶段 3.2.3 订单粒度 / 半连接规则草案（2026-12-09）**：完成两张规则卡，写入
+  `docs/spotchecks.md` SC-011。规则为：“平均每笔订单 / 每单”先在 `order_id` 粒度汇总
+  再对订单等权平均，分母不得是客户、明细行或支付行；按关联订单存在性过滤时使用
+  `EXISTS` / `IN` 半连接，避免一对多关联表把 `SUM` / `COUNT` 放大。全量反查 dev gold：
+  11 条订单平均样本均为先按订单聚合；`EXISTS` / `IN` 仅用于存在性过滤场景；已通过样本
+  中的直接 join 聚合要么聚合对象是关联表行，要么已按订单去重。`ambiguous_044` 与
+  `edge_029` 预期可转 EX，`ambiguous_006` 仅获得粒度层面的部分修复，金额来源仍归 M2；
+  本批未改 prompt、评测集或裁决代码，未使用 test
+- **M1 · 阶段 3.2.2 结果形状规则草案（2026-12-09）**：完成三张规则卡，写入 `docs/spotchecks.md`
+  SC-011。规则为：只返回题干要求的列；按月 / 季度用 `DATE_TRUNC` 单列时间桶、按年用
+  `EXTRACT(YEAR)::integer` 单列，日期 / 时间类型随题干措辞；“占比 / 比例”返回 0～1
+  小数且默认不 `ROUND`。全量反查 dev gold：无 `ROUND` 或乘 100，唯一 `TO_CHAR` 是题干
+  显式要求格式化的 `edge_021`；按月 / 季度分组统一使用时间桶，日期措辞对应 `::date`。
+  6 条主样本均可由规则覆盖，未发现 `正确 → 失败` 冲突；本批未改 prompt、评测集或裁决
+  代码，未使用 test
+- **M1 · 阶段 3.2.1 默认包含 / 排除规则草案（2026-12-09）**：完成订单状态、签收语义与缺失分类值
+  三张规则卡，写入 `docs/spotchecks.md` SC-011。规则为：未明确要求时不加订单状态条件；
+  “已签收 / 未签收”按签收时间是否为空判断；“最高 / 前 N”排名排除缺失分类，完整列举
+  保留缺失分类独立成组。全量反查 dev gold：状态过滤仅在题干显式提及时出现，签收口径
+  均按时间字段实现，分类 NULL 的排名 / 列举口径确有分歧，因此不设全局 NULL 默认。
+  R1 的 7 条主样本中 6 条可望转为 EX，`ambiguous_006` 只获得部分修复；本批未改 prompt、
+  评测集或裁决代码，未使用 test
+- **M1 · 阶段 3.5 A1 正式运行完成（2026-12-09）**：run
+  `20261209T144101_m1_dev140_deepseek-v4-flash-0731-w8a8_6873fa`，dev 140，
+  temp=0 / seed=42 / thinking off，仅新增统一口径段；`business_semantics_hash` 与冻结值
+  一致，`gold_error` / `llm_error` 均为 0。EX **118/140（84.29%）**，较 A0 的 107/140
+  提升 11 题（+7.86pp）；成对 bootstrap（seed=42、2000 次）95% CI **[2.14%, 14.29%]**。
+  分层 EX：Clear 78/83（93.98%）、Ambiguous 20/35（57.14%）、Edge 20/22（90.91%）；
+  global 88.50% / customer 66.67%。逐题配对：15 条 `失败 → 正确`、4 条 `正确 → 失败`
+  （`clear_024` / `clear_064` `column_not_found`、`clear_066` `table_not_found`、
+  `edge_023` `wrong_time_basis`），净增 11。A0 中的 `wrong_filter` 4 条与 `wrong_table`
+  1 条在 A1 归因中消失；剩余语义失败为 `ambiguous_intent` 11、`wrong_join_path` 3、
+  `wrong_time_basis` 2、`wrong_aggregation_grain` 1。token 输入 / 输出
+  292,850 / 12,126，平均 / P95 延迟 5.62s / 36.79s。首轮 14:29 运行因网关连续 502
+  产生 23 条 `llm_error`，已作废、不作为 A1 结论。标准配对报告见
+  `comparison_vs_20261208T193512_dev_deepseek-v4-flash-0731-w8a8_6873fa.md`；
+  4 条退化复核：`clear_024` / `clear_064` / `clear_066` 为 SQL 别名或作用域写错
+  （执行类，非口径规则冲突），`edge_023` 为把绝对半开区间规则外推到相对窗口
+  （相对窗口按协议归 M2），均非系统性退化。A2 未触发：剩余失败中无经复核可由
+  Schema 检索解决的选表 / 选列 / join 根因（`clear_097` / `clear_106` 为 GROUP BY
+  别名错误，`ambiguous_044` / `ambiguous_048` 为口径问题），token / 延迟也未成为
+  明确瓶颈；A3 未启用（可选，默认不做）
+- **M1 · 阶段 3.4 口径注入完成（2026-12-09）**：`generate.py` 新增 `business_semantics`
+  开关，在 user prompt 的 schema / 身份段之后、问题之前追加 `BUSINESS_SEMANTICS`；默认
+  关闭，CLI 用 `--business-semantics` 开启。`run.json` 的 `code.business_semantics_hash`
+  在开启时写入冻结哈希 `f21fcc26…934d5f61`、关闭时为 `null`；续跑时开关与 `run.json`
+  不一致直接拒绝，避免 A0 / A1 产物混写。新增单测覆盖关闭路径逐字复现 M0 prompt、
+  注入内容、CLI / runner 透传、哈希落盘与续跑校验；全量 249 条测试通过。关闭口径的
+  10 条 smoke 仍为 EX 10/10，开启口径的单条联通运行正常
+- **M1 · 阶段 3.1 失败分诊完成（2026-12-09）**：逐条核对 M0 的 33 条 dev 首轮失败，主负责阶段为
+  A1 候选 15 / M2 14 / M3 3 / 题库边界待复核 1，独立 Schema 主根因 0。高置信 A1 规则为
+  默认状态过滤（7 条）、结果形状（6 条）、半连接去重（2 条）与订单聚合粒度（1 条，
+  与状态规则有重叠）；这些数量是候选覆盖数，不代表必然转为 EX。完整台账见
+  `docs/spotchecks.md` SC-011；本次不修改 M0 自动归因、评测集或裁决代码，不使用 test
 
 ## 阶段 2 · M0 基线结果（dev 140，2026-12-08）
 
@@ -344,12 +426,12 @@
 
 ## 下一步
 
-1. ~~阶段 2 · M0 基线~~（已完成，2026-12-08）：A 协议冻结、B `--split dev`、C 计分切片、
-   D dev 140 全量运行、E baseline 报告、F 结论登记均已完成（见「阶段 2 · M0 基线结果」）
-2. **阶段 3 优先做业务口径层**（已由 M0 全量归因确认）：口径类失败占语义失败 20/30，
-   按"不默认过滤 order_status"、金额口径（payment_value vs price±freight）、
-   时间口径（自然月 vs 滚动窗口）整理口径文档注入 prompt，做 base / +口径 ablation；
-   Schema 检索暂缓（`wrong_table` 仅 1/140）
+1. ~~阶段 2 · M0 基线~~（已完成，2026-12-08）：阶段 2.0 协议与计分口径冻结、
+   2.1 dev 140 全量运行、2.2 baseline 报告与结论登记均已完成（见「阶段 2 · M0 基线结果」）
+2. **阶段 3 · M1 业务口径层**（已完成，2026-12-09）：A1 达到 118/140（84.29%），
+   高于 M0 的 107/140 且成对 bootstrap 95% CI 不含 0；标准配对报告已生成，4 条
+   `正确 → 失败` 已登记并复核。A2 按条件未触发，A3 未启用，阶段 3 按协议收尾。
+   下一步进入阶段 4 · M2 澄清编排；相对时间窗口、粒度、金额来源与 NULL 歧义仍留 M2
 3. ~~修复归因规则 SC-008 / SC-009~~（已完成，见修复后验证）；后续引入业务口径层后可精化
    ambiguous_005 / 006 的标签
 4. ~~补齐 edge 集陷阱~~（已完成，2026-12-08）；~~按 seed=42 分层切分 dev / test 并封存 test~~
@@ -366,6 +448,7 @@
 ```bash
 cd /home/yyy/apps/sqlmate
 uv run pytest
+uv run python scripts/analyze_eval_distribution.py --output artifacts/dataset_audits/
 uv run python -m sqlmate.evaluation.cli
 uv run python -m sqlmate.evaluation.cli --limit 3
 cd db && docker compose ps
