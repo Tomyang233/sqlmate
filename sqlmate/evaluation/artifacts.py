@@ -27,7 +27,10 @@ from pathlib import Path
 from typing import Any, Sequence
 from urllib.parse import urlparse
 
-from ..agent.business_semantics import business_semantics_hash
+from ..agent.business_semantics import (
+    BUSINESS_SEMANTICS_VERSION,
+    business_semantics_hash,
+)
 from ..agent.generate import SYSTEM_PROMPT
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
@@ -198,6 +201,7 @@ def _build_meta(
             "system_prompt_hash": sha256_text(SYSTEM_PROMPT),
             # 关闭口径注入时为 None，用于区分 A0 可复现 prompt 与 A1 口径组
             "business_semantics_hash": business_semantics_hash() if business_semantics else None,
+            "business_semantics_version": BUSINESS_SEMANTICS_VERSION if business_semantics else None,
         },
         "usage": {"input_tokens": None, "output_tokens": None, "total_tokens": None},
     }

@@ -10,11 +10,11 @@ from sqlmate.agent.business_semantics import (
     business_semantics_hash,
 )
 
-FROZEN_HASH = "f21fcc26eb0fc5d3f9414076609e2202f7351056d84c9e97d03c779c934d5f61"
+FROZEN_HASH = "30879f8f42169d8ba17cbb82387749ece200efe1d39ed6eb46c969975d2b3d8f"
 
 
 def test_business_semantics_hash_is_frozen():
-    assert BUSINESS_SEMANTICS_VERSION == "v1"
+    assert BUSINESS_SEMANTICS_VERSION == "v2"
     assert business_semantics_hash() == FROZEN_HASH
 
 
@@ -40,6 +40,10 @@ def test_business_semantics_covers_frozen_rule_groups():
         "缺失分类不参与排名",
         "0～1",
         ">= start AND < end",
+        "最近一单",
+        "包含锚点事件",
+        "明确截止时点",
+        "不要自行补",
         "EXISTS",
         "订单粒度",
     ):

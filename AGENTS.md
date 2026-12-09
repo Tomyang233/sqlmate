@@ -45,7 +45,7 @@ cd db && docker compose ps
 - 任务编号以 `docs/plan.md` 为唯一来源：阶段写 `阶段 N`，阶段内写 `N.0`、`N.1`……
 - `M0–M6` 只表示模型 / 基线版本与 run 的 `stage` 标签，不与阶段号互称；对应关系见
   `plan.md` 阶段总览。
-- `docs/decisions.md` 的 `D1`～`D13` 是 ADR 序号，不是任务步骤编号。
+- `docs/decisions.md` 的 `D1`～`D15` 是 ADR 序号，不是任务步骤编号。
 - 抽样记录用 `SC-NNN`；样本 ID 用 `{category}_{NNN}`，只追加、不重排、不复用。
 - 引用任务步骤时写 `阶段 N.x`，不要只写裸字母编号。
 
@@ -74,6 +74,7 @@ artifacts/runs/    每次评测产物（gitignore）
    uv run testteeth run sqlmate/evaluation/compare.py \
      --pytest-args "tests/unit/test_evaluation_compare.py" --workers 4
    ```
+   完整命令、算子说明、结果解读与项目陷阱见 `docs/decisions.md` D14「使用速查」。
 4. 实验记录写入 `artifacts/runs/`（模型、seed、逐题 SQL、EX、耗时）。
 5. 更新 `docs/status.md` 中的进度与已知问题。
 

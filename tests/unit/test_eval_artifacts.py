@@ -2,7 +2,10 @@ import json
 
 import pytest
 
-from sqlmate.agent.business_semantics import business_semantics_hash
+from sqlmate.agent.business_semantics import (
+    BUSINESS_SEMANTICS_VERSION,
+    business_semantics_hash,
+)
 from sqlmate.evaluation.artifacts import RunRecorder, result_hash
 from sqlmate.evaluation.dataset import EvalSample
 from sqlmate.settings import Settings
@@ -240,7 +243,9 @@ def test_run_recorder_records_business_semantics_hash_only_when_enabled(tmp_path
     enabled_meta = json.loads((enabled.run_dir / "run.json").read_text(encoding="utf-8"))
     disabled_meta = json.loads((disabled.run_dir / "run.json").read_text(encoding="utf-8"))
     assert enabled_meta["code"]["business_semantics_hash"] == business_semantics_hash()
+    assert enabled_meta["code"]["business_semantics_version"] == BUSINESS_SEMANTICS_VERSION
     assert disabled_meta["code"]["business_semantics_hash"] is None
+    assert disabled_meta["code"]["business_semantics_version"] is None
 
 
 def test_resume_rejects_changed_business_semantics_switch(tmp_path):

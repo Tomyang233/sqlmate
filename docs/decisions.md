@@ -8,7 +8,7 @@
 - 状态：`提议（proposed）` / `生效（accepted）` / `已被取代（superseded by Dx）` / `已废弃（deprecated）`
 - 重审条件：出现可观测信号时重新评估；被取代时保留原文，不删除
 
-> 编号说明：本文件的 `D1`～`D13` 是 ADR 序号，与 `docs/plan.md` 的阶段内编号
+> 编号说明：本文件的 `D1`～`D14` 是 ADR 序号，与 `docs/plan.md` 的阶段内编号
 > `3.x` 不共用命名空间；任务步骤引用一律以 `plan.md` 的 `阶段 N.x` 为准。
 
 ---
@@ -193,3 +193,162 @@
 - 后果：A0 → A1 可清晰归因业务口径收益；检索未触发时，A0 / A1 两组即可收尾，不声称
   完成三组实验。A2 只代表检索在口径层上的增量收益，不能解释为独立检索收益；所有正式组
   继续封存 test。完整协议见 `docs/evaluation.md`「阶段 3 · M1 实验协议」。
+
+## D14 用 testteeth 做变异测试，仅在裁决层改动后触发
+
+- 日期：2026-12-09
+- 状态：生效（accepted）
+- 重审条件：testteeth 停止维护，或出现更贴合 Python AST 变异的替代品，
+  或全量变异耗时成为日常瓶颈
+- 背景：阶段 1 收尾后裁决层（`compare` / `attribution` / `runner.summarize` /
+  数据集闸门）趋于稳定，需要防止后续改动退化。AI 生成的测试常见四类通病：
+  镜像实现而非 spec（实现和期望一起错）、只走 happy path、不碰边界值
+  （`>=` 不试等值）、只断言"有东西返回"。行覆盖率 100% 也可能没测到真实语义。
+  testteeth（PyPI，2026-10 发布，MIT）在源码注入小 bug（变异体）并重跑测试，
+  存活变异体就是可证明的测试缺口；纯 Python、无 LLM 调用、可复现。
+  阶段 1 不启用的原因：gold 集与测试语义尚在定义中，变异信号会与"spec 未定稿"
+  混淆；集成测试依赖 DB + LLM，非确定性让分数无意义。
+- 决策：
+  - 仅在裁决层或核心业务逻辑改动后跑，不对数据集构建阶段、不对格式化/报告
+    代码全量跑；
+  - 只跑 `tests/unit`，用 `--pytest-args` 精确限定，排除需要 DB/LLM 的集成测试；
+  - 日常用 `--base <ref>` 只变异改动函数，或 `--max-mutants N` 采样控制耗时；
+  - 存活变异体先人工判断是否**等价变异**（改了但行为不变，如格式化串、无依赖
+    的魔法数字），等价的不补测试，避免分数被假阳性拉低；
+  - `testteeth suggest` 输出的 brief 可直接喂给 coding agent 补测，循环到分数
+    稳定；
+  - 不设全量 CI 硬门槛（避免等价变异导致误红），裁决层改动时人工 review 分数
+    与新增分支的负向用例。
+- 后果：裁决层退化能被及时发现；代价是每次改动多花 1–5 分钟跑变异，且需人工
+  甄别等价变异。完整命令与陷阱见下方「testteeth 使用速查」。
+
+### testteeth 使用速查（自包含，供训练数据未覆盖此工具的模型会话直接使用）
+
+> testteeth 发布于 2026-10，多数模型的训练数据不包含它。本速查覆盖日常所需，
+> 无需联网即可使用；最新算子/参数以 `uv run testteeth --help` 为准。
+
+**是什么**：变异测试工具。改你的源码（注入假 bug），看测试能否抓住；抓不住的
+叫 survived，是真实测试缺口。不调 LLM，纯本地、确定性。
+
+**安装**：已在 `pyproject.toml` 的 `[dependency-groups] dev` 中（`testteeth>=0.2.0`），
+`uv sync` 后即用；入口 `uv run testteeth`。也可 `pip install "testteeth[mcp]"`
+启用 MCP server（本项目暂未接入 MCP，见下）。
+
+**三个子命令**：
+
+| 命令 | 作用 |
+| --- | --- |
+| `testteeth run [paths...]` | 变异 + 打分，输出每函数分数与存活变异体 |
+| `testteeth suggest [paths...]` | 把每个存活变异体转成 agent 可读的补测 brief（markdown/json） |
+| `testteeth mcp` | 启动 MCP server（stdio），暴露 `grade_tests` / `list_surviving_mutants` / `suggest_missing_tests`；本项目暂未配置 |
+
+**Python 变异算子（8 个，`--operators` 可子集）**：
+
+| 算子 | 改什么 | 典型 bug 类 |
+| --- | --- | --- |
+| `comparison` | `==`↔`!=`、`>`↔`<=`、`in`↔`not in` | 边界值（`>=` 不试等值） |
+| `boolean` | 条件整体取反 `not x`↔`x` | 逻辑反了 |
+| `arithmetic` | `+`↔`-`、`*`↔`/`、`//`↔`%` | 公式错 |
+| `constant` | `16`→`17`、`0`→`1`、`False`→`True` | off-by-one / 标志位 |
+| `return-value` | 返回值硬改 `return True`→`return None` | 返回语义没断言 |
+| `remove-raise` | 删掉 `raise ValueError(...)` | 错误分支没测 |
+| `swallow-exception` | `except E:` 体改成 `pass` | 异常处理没断言 |
+| `remove-call` | 删掉调用语句 `lines.append(x)`→`pass` | 副作用/重试/去重没测 |
+
+**本项目常用命令**：
+
+```bash
+# 1. 裁决层改动后：只变异单个文件，跑对应单测（AGENTS.md 规定动作）
+uv run testteeth run sqlmate/evaluation/compare.py \
+  --pytest-args "tests/unit/test_evaluation_compare.py" --workers 4
+
+# 2. 快速预览：全 sqlmate 源码采样 30 个变异体，只跑 unit
+uv run testteeth run sqlmate/ --pytest-args "tests/unit" --max-mutants 30
+
+# 3. 只测本轮改动的函数（diff-aware，最快）
+uv run testteeth run sqlmate/ --base HEAD~1 --pytest-args "tests/unit"
+
+# 4. 给存活变异体生成补测 brief
+uv run testteeth suggest sqlmate/ --pytest-args "tests/unit" --format markdown --limit 10
+
+# 5. 写 JSON 报告（供后续解析/CI）
+uv run testteeth run sqlmate/ --pytest-args "tests/unit" --json artifacts/testteeth.json
+```
+
+**工作流**：
+
+```
+改代码 → uv run pytest（基线必须绿，红则变异无意义）
+  ↓
+testteeth run（限定到改动文件/函数 + tests/unit）
+  ↓
+看输出：
+  - killed 多、survived 少 → 测试充分
+  - 有 survived → 先判等价变异：
+      · 格式化/字符串/无依赖魔法数字 → 等价，跳过，记录原因
+      · 真漏洞 → testteeth suggest 拿 brief → 补负向用例 → 再跑
+  - 有 failure-path gaps → 异常/超时/外部调用分支没测，按需补 mock
+  ↓
+分数稳定 + 无真漏洞 survived → 提交
+```
+
+**结果解读**：
+
+- `killed`：变异后测试挂了 ✓
+- `survived`：变异后测试仍绿 —— 要么测试没覆盖这个行为（真缺口），要么是等价变异
+- `not covered`：这行没有任何测试执行到（行覆盖率盲区），直接标缺口
+- `timeout`：变异导致死循环，算 killed
+- `Failure-path gaps`（启发式，不计入分数但单列）：`try/except`、`raise`、
+  超时、外部调用（DB/HTTP/文件）的错误分支没有任何测试走到 —— 本项目
+  `sandbox.py`、`settings.py`、`llm.py` 这类多，因为异常分支需要 mock
+
+**项目特定陷阱**：
+
+1. **不要跑 `tests/integration/`**：依赖 PostgreSQL + LLM API，模型输出非确定，
+   同一个变异体这次过下次挂，分数无意义。一律 `--pytest-args tests/unit`。
+2. **格式化/报告代码等价变异多**：如 `runner._write_failures` 里删掉
+   `lines.append("```sql")` 不影响正确性，是假阳性，别为它补测试。
+3. **全量变异慢**：`sqlmate/` 约 939 个变异体，全量跑 5–10 分钟。日常用
+   `--max-mutants 50` 或 `--base <ref>` 限定 diff 范围。
+4. **红基线直接退出（exit 3）**：pytest 没通过时 testteeth 不会给分数，先修绿。
+5. **`--fail-under` 慎用**：等价变异会拉低分数导致误红，本项目不设全量硬门槛，
+   裁决层改动时人工 review。
+
+**退出码**：`0` 正常；`1` 分数低于 `--fail-under`；`2` 配置错误（含未知 `--lang`）；
+`3` 基线红、路径缺失、git ref 未知、原生引擎缺失/崩溃。
+
+**可选：写入 pyproject.toml 的默认值**（未配置时不影响，按需加）：
+
+```toml
+[tool.testteeth]
+paths = ["sqlmate"]
+test_args = ["tests/unit"]
+max_mutants = 50
+```
+
+## D15 相对时间默认锚定数据最晚事件并包含锚点（v2）
+
+- 日期：2026-12-09
+- 状态：生效（accepted，待 A1.1 结果复核）
+- 重审条件：A1.1 的 dev EX 低于 A1，或出现无法解释的系统性退化；或后续业务确认
+  “最近 / 最新”应按其他锚点解释
+- 背景：A1（v1）在 `edge_023` 上把“绝对时间区间右端点不包含”的规则外推到
+  “以数据最晚下单时间为锚点、此前 30 天”的相对窗口，生成了 `< max`，排除了最新
+  订单，结果为 7 而非 gold 的 8。该问题不是表选择或连接错误，而是规则适用范围错误；
+  若留给 M2，M2 会把“最近 / 最新是否包含最新一笔”当成澄清槽位，但项目实际需要的是
+  统一默认：最近一单必须包含 2 分钟前刚下的那一单，静态数据集中的“最近”以数据内
+  最晚事件为锚点。
+- 决策：
+  - 将“相对时间且题目未给出明确截止时点时，默认以数据中最晚的对应事件为锚点，并包含
+    锚点事件”写入业务口径 v2；题目给出“截至 X 零点”等截止时点时以题目为准；绝对区间
+    仍保留 `>= start AND < end`；只有题目明确要求排除锚点时才使用开区间上界。
+  - 冻结 v2 新哈希并运行 A1.1（dev 140，`stage=m1`，仅业务口径一个变量），以 A1
+    为主对照、A0 为参照；A1.1 EX 不得低于 A1，`edge_023` 必须修复，新增退化逐条解释，
+    否则回退 v1 并保留 A1.1 作为负结果。
+  - A1.1 通过后，M2 以 A1.1 为基线；“最近 / 最新是否包含锚点”不再作为 M2 澄清槽位，
+    窗口起点（自然月 vs 滚动 30 天）等其他歧义仍归 M2。
+  - A0 / A1（v1）/ A1.1（v2）产物全部保留，不覆盖；通过 `business_semantics_version`
+    与 `business_semantics_hash` 区分。
+- 后果：M1 在进入 M2 前固定一个跨题一致的相对时间默认，避免 M2 重新解释“最近一单”；
+  代价是新增一次 A1.1 运行和一份配对报告，且 v2 仍可能带来新的边界退化，需要按
+  配对结果复核。

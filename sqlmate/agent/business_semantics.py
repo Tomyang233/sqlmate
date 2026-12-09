@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 
-BUSINESS_SEMANTICS_VERSION = "v1"
+BUSINESS_SEMANTICS_VERSION = "v2"
 
 BUSINESS_SEMANTICS = """### 业务口径（统一默认；问题明确给出不同口径时以问题为准）
 
@@ -29,7 +29,10 @@ BUSINESS_SEMANTICS = """### 业务口径（统一默认；问题明确给出不�
 - 按业务事件选择时间字段：下单用 order_purchase_timestamp，签收用 order_delivered_customer_date，预计送达用 order_estimated_delivery_date，获批用 order_approved_at，发货截止用 order_items.shipping_limit_date；不要混用事件时间。
 - 金额和订单未指定归属时间时，按下单时间归属。
 - 按月 / 季度分组时用一个时间桶列（DATE_TRUNC），按年分组用年份整数单列；问题说“日期 / 该月第一天”时输出日期类型，说“时间 / 时刻”时保留时间戳；不要把月份转成 YYYY-MM 文本。
-- 绝对时间区间统一用 >= start AND < end，右端点不包含；不要用 BETWEEN 或 <= 包含上界。
+- 绝对时间区间（题目同时给出起止日期）统一用 >= start AND < end，右端点不包含；不要用 BETWEEN 或 <= 包含上界。
+- 相对时间（“最近 / 最新 / 最近一单 / 此前 N 天 / 以数据最晚时间为锚点”）且题目没有给出明确截止时点时，默认以数据中对应当前业务事件的最晚时间为锚点，并包含锚点事件；不要用 CURRENT_DATE 代替数据锚点。
+- 题目明确给出截止时点（如“截至 X 零点”）时，以该时点为边界，按绝对区间规则处理；不要用数据最晚时间替换题目给定的截止时点。
+- 相对窗口或题目只给下界时，不要套用绝对区间的右端点规则，也不要自行补一个排除锚点的上界；只有题目明确要求排除锚点（如“不含 / 之前 / 早于”）时，才使用开区间上界。
 
 5. 聚合粒度与连接
 - “平均每笔订单 / 每单”先在订单粒度算出每单金额或指标，再对订单等权平均；不要按客户、商品明细行或支付行作分母。
