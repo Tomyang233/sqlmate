@@ -6,8 +6,10 @@ from sqlmate.agent.business_semantics import (
     BUSINESS_SEMANTICS_VERSION,
     business_semantics_hash,
 )
+from sqlmate.agent.clarify import clarification_protocol_hash
 from sqlmate.evaluation.artifacts import RunRecorder, result_hash
-from sqlmate.evaluation.dataset import EvalSample
+from sqlmate.evaluation.clarify.clarify_oracle import intent_mapping_hash
+from sqlmate.evaluation.dataset.dataset import EvalSample
 from sqlmate.settings import Settings
 
 
@@ -202,7 +204,7 @@ def test_run_recorder_writes_all_artifacts(tmp_path):
 
     run_dir = recorder.run_dir
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-    assert meta["status"] == "completed"
+    assert meta["history"] == "completed"
     assert meta["stage"] == "m0"
     assert meta["model"]["name"] == "test-model"
     assert meta["dataset"]["sha256"]
@@ -398,7 +400,7 @@ def test_run_recorder_records_failure_and_failed_status(tmp_path):
 
     recorder.fail(RuntimeError("boom"))
     meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
-    assert meta["status"] == "failed"
+    assert meta["history"] == "failed"
     assert "RuntimeError: boom" in meta["error"]
 
 
@@ -518,3 +520,150 @@ def test_run_recorder_failures_md_shows_gold_semantics(tmp_path):
     assert "[amount_basis] 金额取 payment_value，不含运费" in failures
     assert "- expected_error: column_not_found" in failures
     assert "- expected_error_hit: False" in failures
+
+
+# ---------------------------------------------------------------------------
+# 4.3.3 run.json clarify 配置块与续跑校验
+# ---------------------------------------------------------------------------
+
+def test_run_meta_clarify_disabled_by_default(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset, samples=_samples(), root=tmp_path / "runs", settings=_settings()
+    )
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+
+    clarify = meta["clarify"]
+    assert clarify["enabled"] is False
+    assert clarify["max_turns"] is None
+    for key in (
+        "loop_version",
+        "eval_version",
+        "simulator_version",
+        "protocol_version",
+        "protocol_hash",
+        "intent_mapping_version",
+        "intent_mapping_hash",
+    ):
+        assert clarify[key] is None, key
+
+
+def test_run_meta_clarify_enabled_locks_versions_and_hashes(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        clarify=True,
+        max_turns=2,
+    )
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+
+    clarify = meta["clarify"]
+    assert clarify["enabled"] is True
+    assert clarify["max_turns"] == 2
+    assert clarify["protocol_hash"] == clarification_protocol_hash()
+    assert clarify["intent_mapping_hash"] == intent_mapping_hash()
+    assert clarify["protocol_version"]
+    assert clarify["intent_mapping_version"]
+    assert clarify["loop_version"] == "v1"
+    assert clarify["eval_version"] == "v1"
+    assert clarify["simulator_version"] == "v2"
+
+
+def test_resume_keeps_matching_clarify_run(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        clarify=True,
+    )
+
+    resumed = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        run_dir=recorder.run_dir,
+        resume=True,
+        settings=_settings(),
+        clarify=True,
+    )
+    assert resumed.meta["clarify"]["enabled"] is True
+
+
+def test_resume_rejects_clarify_switch_change(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )  # clarify=False
+
+    with pytest.raises(ValueError, match="澄清开关"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+            clarify=True,
+        )
+
+
+def test_resume_rejects_clarify_max_turns_change(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        clarify=True,
+        max_turns=2,
+    )
+
+    with pytest.raises(ValueError, match="max_turns"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+            clarify=True,
+            max_turns=3,
+        )
+
+
+def test_resume_rejects_clarify_protocol_hash_drift(tmp_path):
+    """改了协议但没升级版本 / 没另起 run → 续跑必须拒绝。"""
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        clarify=True,
+    )
+
+    run_json = recorder.run_dir / "run.json"
+    meta = json.loads(run_json.read_text(encoding="utf-8"))
+    meta["clarify"]["protocol_hash"] = "tampered"
+    run_json.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="protocol_hash"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+            clarify=True,
+        )

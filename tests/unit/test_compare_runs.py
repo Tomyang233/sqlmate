@@ -142,6 +142,8 @@ def _record(
     difficulty: str = "simple",
     scope: str = "global",
     tables: tuple[str, ...] = ("orders",),
+    operators: tuple[str, ...] = (),
+    ambiguity_slot: str | None = None,
 ) -> dict:
     return {
         "sample": {
@@ -151,6 +153,8 @@ def _record(
             "difficulty": difficulty,
             "scope": scope,
             "tables": list(tables),
+            "operators": list(operators),
+            "ambiguity_slot": ambiguity_slot,
         },
         "final": {"ex": ex, "error_code": label},
         "attribution": {"label": label, "detail": ""} if label else {},
@@ -165,6 +169,7 @@ def _write_run(
     *,
     semantics_hash: str | None,
     dataset_sha: str = "data",
+    fast_slice: dict | None = None,
 ) -> None:
     path.mkdir()
     ex = sum(1 for record in records if record["final"]["ex"])
@@ -172,7 +177,12 @@ def _write_run(
     run = {
         "run_id": run_id,
         "stage": stage,
-        "dataset": {"sha256": dataset_sha, "split": "dev", "sample_count": total},
+        "dataset": {
+            "sha256": dataset_sha,
+            "split": "dev",
+            "sample_count": total,
+            "fast_slice": fast_slice,
+        },
         "code": {
             "system_prompt_hash": "prompt",
             "schema_hash": "schema",
@@ -254,8 +264,22 @@ def test_build_comparison_covers_paired_and_slice_tables(tmp_path):
     assert "| 输入 tokens | 10 | 10 |" in report
     assert "### 按 category" in report
     assert "### 按 table_count" in report
+    assert "### 按 operator" in report
+    assert "### 按 ambiguity_slot" in report
+    assert "## 分层切片（哪张切片掉了）" in report
     assert "## 成本与延迟" in report
     assert "成对 bootstrap 使用 seed=42" in report
+    # 切片表带噪声带 + 判定列；n=5 < 10 → 样本不足，带 = 3/5*100 = 60pp
+    assert (
+        "| 切片 | 样本数 | 基线 EX | 候选 EX | 变化 | 噪声带 | 判定 |" in report
+    )
+    assert "| clear | 5 | 40.00% | 60.00% | +20.00pp | 60.00pp | 样本不足 |" in report
+    # operator 空 → 回退 untagged；无 ambiguity_slot → 回退 n/a（负向回退分支）
+    assert "| untagged | 5 | 40.00% | 60.00% | +20.00pp | 60.00pp | 样本不足 |" in report
+    assert "| n/a | 5 | 40.00% | 60.00% | +20.00pp | 60.00pp | 样本不足 |" in report
+    # 总体判定块：净增 +1 = +20pp，n=5 → 样本不足
+    assert "总体判定" in report
+    assert "净增 +1 条" in report
 
 
 def test_change_list_handles_empty_records():
@@ -312,3 +336,78 @@ def test_main_writes_report_to_candidate_dir(tmp_path, monkeypatch):
     output = cand / f"comparison_vs_{base.name}.md"
     assert output.exists()
     assert "seed=42、2000 次" in output.read_text(encoding="utf-8")
+
+
+def test_validate_comparable_rejects_fast_slice_mismatch():
+    base = _run()  # dataset 无 fast_slice
+    # 全量 vs fast 切片不能配对
+    with pytest.raises(ValueError, match="fast 切片"):
+        _validate_comparable(
+            base, _run(dataset={"fast_slice": {"size": 40, "seed": 42}})
+        )
+    # 两个 run 都不带 fast_slice（全量）可以配对
+    assert _validate_comparable(base, _run()) is None
+
+
+def test_build_comparison_marks_signal_slice(tmp_path, monkeypatch):
+    from scripts import compare_runs
+
+    observed = []
+    classify = compare_runs.classify_signal
+
+    def capture(delta_pp, n):
+        observed.append((delta_pp, n))
+        return classify(delta_pp, n)
+
+    monkeypatch.setattr(compare_runs, "classify_signal", capture)
+    # n=20 ≥ MIN_SIGNAL_N；基线全错，候选对 12 条 → +60pp，远超 15pp 噪声带 → 信号
+    base = tmp_path / "base"
+    cand = tmp_path / "cand"
+    ids = [f"s{i:02d}" for i in range(20)]
+    _write_run(
+        base,
+        "base",
+        "m0",
+        [_record(sample_id, False) for sample_id in ids],
+        semantics_hash=None,
+    )
+    _write_run(
+        cand,
+        "cand",
+        "m1",
+        [_record(sample_id, index < 12) for index, sample_id in enumerate(ids)],
+        semantics_hash="hash",
+    )
+
+    report = build_comparison(base, cand, seed=42, resamples=20)
+
+    # 按 category：clear 桶 n=20，带 = 3/20*100 = 15pp，+60pp 判信号
+    assert "| clear | 20 | 0.00% | 60.00% | +60.00pp | 15.00pp | 信号 |" in report
+    # 总体判定也应是信号
+    assert "总体判定：**信号**" in report
+    assert observed
+    assert all(delta == 60.0 and n == 20 for delta, n in observed)
+
+
+@pytest.mark.parametrize(("base_new", "candidate_new"), [(False, False), (False, True), (True, False), (True, True)])
+def test_first_final_rows_support_old_and_new_runs(base_new, candidate_new):
+    from scripts.compare_runs import _overall_table
+
+    old = {"ex": 1, "total": 2, "ex_rate": 0.5}
+    new = {**old, "ex_first": 0, "ex_first_rate": 0.0, "ex_final": 1}
+    report = "\n".join(_overall_table(new if base_new else old, new if candidate_new else old))
+    assert ("| EX@first |" in report) is (base_new or candidate_new)
+    assert ("| EX@final |" in report) is (base_new or candidate_new)
+    if base_new or candidate_new:
+        assert "| EX@first 率 | 0.00% | 0.00% | +0.00pp |" in report
+    if candidate_new:
+        expected_base = "0" if base_new else "—"
+        assert f"| EX@first | {expected_base} / 2 | 0 / 2 | — |" in report
+
+
+def test_slice_keys_preserve_multiple_operator_memberships():
+    from scripts.compare_runs import _slice_keys
+
+    record = _record("a", True, operators=("join", "sum"), ambiguity_slot="sales_amount")
+    assert _slice_keys(record, "operator") == ["join", "sum"]
+    assert _slice_keys(record, "ambiguity_slot") == ["sales_amount"]

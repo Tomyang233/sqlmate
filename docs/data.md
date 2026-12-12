@@ -69,6 +69,18 @@ customers/sellers.zip_prefix -> geolocation.zip_prefix（多对多，先聚合�
 products.category_name       -> translation.category_name（逻辑关联，无外键）
 ```
 
+## 启动与检查数据库
+
+在项目根目录执行：
+
+```bash
+cd db
+docker compose up -d
+docker compose ps
+```
+
+城市列规范副本的生成命令见下方重建步骤；原始快照保持只读。
+
 ## 重建数据库
 
 ```bash

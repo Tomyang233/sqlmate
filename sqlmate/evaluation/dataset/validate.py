@@ -7,8 +7,8 @@
 4. ambiguous 样本的候选 SQL 均可执行，且至少两条结果不同。
 
 运行：
-    uv run python -m sqlmate.evaluation.validate
-    uv run python -m sqlmate.evaluation.validate --file data/eval/gold.json
+    uv run python -m sqlmate.evaluation.dataset.validate
+    uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/gold.json
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..execution.sandbox import execute_sql
-from .compare import compare_result_sets
+from ...execution.sandbox import execute_sql
+from ..adjudication.compare import compare_result_sets
 from .dataset import EvalSample, load_samples
 
 

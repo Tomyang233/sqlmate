@@ -18,6 +18,9 @@ def _fake_evaluate(captured: dict):
         run_dir=None,
         resume=False,
         business_semantics=False,
+        clarify=False,
+        max_turns=2,
+        fast=None,
         on_run_created=None,
     ):
         captured.update(
@@ -29,6 +32,9 @@ def _fake_evaluate(captured: dict):
             run_dir=run_dir,
             resume=resume,
             business_semantics=business_semantics,
+            clarify=clarify,
+            max_turns=max_turns,
+            fast=fast,
         )
         if save and on_run_created is not None:
             on_run_created(Path("/tmp/fake-run"))
@@ -62,7 +68,28 @@ def test_cli_forwards_arguments(monkeypatch):
         "run_dir": "/tmp/out",
         "resume": False,
         "business_semantics": False,
+        "clarify": False,
+        "max_turns": 2,
+        "fast": None,
     }
+
+
+def test_cli_forwards_fast(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    # 带值：--fast 20 → 20
+    assert cli.main(["--file", "x.json", "--split", "dev", "--fast", "20"]) == 0
+    assert captured["fast"] == 20
+
+    # 不带值：--fast → 默认 40（const）
+    assert cli.main(["--file", "x.json", "--split", "dev", "--fast"]) == 0
+    assert captured["fast"] == 40
+
+    # 不传：None（全量）
+    assert cli.main(["--file", "x.json", "--split", "dev"]) == 0
+    assert captured["fast"] is None
 
 
 def test_cli_forwards_split(monkeypatch):
@@ -129,6 +156,59 @@ def test_cli_forwards_business_semantics(monkeypatch):
     assert captured["business_semantics"] is True
 
 
+def test_cli_forwards_clarify(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert (
+        cli.main(
+            [
+                "--file",
+                "x.json",
+                "--split",
+                "dev",
+                "--stage",
+                "m2",
+                "--business-semantics",
+                "--clarify",
+            ]
+        )
+        == 0
+    )
+
+    assert captured["clarify"] is True
+    assert captured["max_turns"] == 2  # 默认等于 clarify_loop.MAX_TURNS
+
+
+def test_cli_forwards_max_turns(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert (
+        cli.main(
+            ["--file", "x.json", "--split", "dev", "--clarify", "--max-turns", "3"]
+        )
+        == 0
+    )
+
+    assert captured["clarify"] is True
+    assert captured["max_turns"] == 3
+
+
+def test_cli_rejects_invalid_max_turns(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--file", "x.json", "--max-turns", "0"])
+
+    assert excinfo.value.code == 2
+    assert captured == {}
+
+
 def test_cli_resume_rejects_no_save(monkeypatch):
     captured: dict = {}
     monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
@@ -185,3 +265,21 @@ def test_cli_json_keeps_stdout_pure(monkeypatch, capsys):
     output = capsys.readouterr()
     assert json.loads(output.out) == {"total": 0}
     assert "artifacts: /tmp/fake-run" in output.err
+
+
+def test_slice_summary_displays_table_and_ambiguity_buckets(capsys):
+    cli._print_slice_summary({
+        "total": 3, "ex_rate": 1 / 3,
+        "by_table_count": {"2": {"total": 3, "ex_rate": 1 / 3, "noise_band_pp": 100.0}},
+        "by_ambiguity": {"sales_amount": {"total": 3, "ex_rate": 1 / 3, "noise_band_pp": 100.0}},
+    })
+    output = capsys.readouterr().out
+    assert "## 单表/多表" in output
+    assert "| 2 | 3 | 33.33% | 100.00pp |" in output
+    assert "## 按歧义槽位" in output
+    assert "| sales_amount | 3 | 33.33% | 100.00pp |" in output
+
+
+def test_empty_slice_summary_does_not_invent_sample_count(capsys):
+    cli._print_slice_summary({})
+    assert "共 0 条，总体 EX —" in capsys.readouterr().out

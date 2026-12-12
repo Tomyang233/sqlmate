@@ -13,6 +13,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pyright[nodejs]>=1.1.414",
     "pytest>=8",
     "testteeth>=0.2.0",
 ]

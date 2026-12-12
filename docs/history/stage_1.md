@@ -1,0 +1,289 @@
+# 阶段 1 · 评测集（最大瓶颈，先小后大）
+
+[返回当前状态](../status.md) · [阶段计划](../plan.md)
+
+本页保留该阶段的历史执行与验证记录；当前问题与下一步以状态首页为准。
+
+## 已完成记录
+
+### 数据集审计
+
+- 数据集元数据审计：`scripts/analyze_eval_distribution.py` 输出基础分布、交叉表、
+  表/算子与分类字段的 Cramér’s V、稀疏程度和覆盖空缺；缺省 scope 按 global 处理。
+  `--output artifacts/dataset_audits/` 保存带时间、输入 SHA-256 的独立 Markdown / JSON 报告，
+  用于后续扩集前后比较；不执行 SQL、不加载模型，不据此调整封存 test。
+  验证：新增 4 项单测通过，207 条元数据统计与报告序列化通过。
+  当前执行环境缺少 uv，目录写入受限；完整测试和报告文件落盘尚未验证。
+### 评测数据与产物
+
+- 评测样本 schema 与校验（`sqlmate/evaluation/dataset/dataset.py`）
+- gold 执行校验器：成功 / 未截断 / 两次结果一致 / 歧义候选有分歧
+- 30 条样例集 `data/eval/gold.json`（Clear / Ambiguous / Edge 各 10）
+- 运行产物落盘：`artifacts/runs/{run_id}/` 下 `run.json` / `items.jsonl` / `summary.json` / `failures.md`
+- 逐题记录含首轮 attempts、错误码、结果 hash、token 用量、gold 信息，支持中途失败保留已完成部分
+- 首轮错误记录：`attempts[0]` 为失败分布唯一来源，`first_attempt` 与顶层 `attribution`
+  固定取首轮，终态单独记录；已用双轮构造单测覆盖"首轮错、终态对"和"终态失败但首轮有记录"
+- gold 口径备注：30 条样本全部补齐结构化 `semantics`（金额 / 时间 / 客户粒度 /
+  订单状态 / 行粒度 / NULL 口径），校验 30/30 通过；已写入逐题产物与失败清单
+### 阶段 1.1 · 字段补齐完成
+
+30 条字段补齐（difficulty / tables / operators / semantics /
+  ambiguity / expected_error），修正重复口径维度与算子漏标/误标，标注 ambiguous_004 与
+  edge_006 的重复 SQL 定位、clear_008 与 edge_008 的同型关系；TopN 边界
+  （clear_004/005/010、ambiguous_002/005/009、edge_003）核对无并列；30 条全部标记
+  `split=dev`，gold 校验 30/30 通过
+### 阶段 1.1 · 覆盖矩阵与补题配额完成
+
+覆盖矩阵与补题配额落盘 `docs/coverage.md`。现状缺口：
+  `geolocation` 0 条、`sellers` / 品类翻译各 1 条、`min` / `having` 0 条、
+  hard 仅 6.7%、edge 错误码 80% 集中于 `column_not_found`；新增配额
+  Clear +110 / Ambiguous +40 / Edge +20（总量从 230 调至 200，仅缩减 Clear）
+### 评测样本契约扩展（本人数据视角）
+
+新增 `scope` / `customer_unique_id`
+  字段与校验——`scope=customer` 时 gold 与全部候选 SQL 必须包含绑定身份，
+  `scope=global` 不得设置身份；现有 30 条保持 `global`。
+  登录与身份注入未实现，按约定后续接入
+### demo 客户池筛选完成
+
+`data/eval/demo_customers.json` 共 10 个客户，
+  筛选条件为 ≥2 单、至少 1 个已签收、1 个带评价、1 个分期订单；
+  覆盖 7 个州，并包含未签收与取消单样本，供 `scope=customer` 样本绑定
+### 评测客户池扩充
+
+`data/eval/customer_pool.json` 共 50 个账号（保留 10 个 demo），
+  从 1,919 个合格客户中按州与评分分层抽取（seed=42），带场景标签；
+  估算可支撑 90–120 条候选问题，计划使用 60 条 `scope=customer` 样本；
+  用户口吻但查全平台的推荐类问题不占这 60 条，走 Clear / Ambiguous 的 global 配额
+### 身份注入（评测链路）
+
+`generate_sql` 支持 `customer_unique_id`，`runner` 对
+  `scope=customer` 样本注入当前登录用户并约束只查本人数据；新增 prompt 单测。
+  登录页 / demo 账号与 DB 层强制过滤仍待后续阶段；prompt 变更会改变
+  `system_prompt_hash`，旧 run 保留为 global-only 基线
+### Clear D 组补充（2026-12-08）
+
+新增 3 条 `scope=customer` 反连接题
+  `clear_121` ~ `clear_123`，分别在排除已购商品后按件数、订单数、销售额推荐；
+  Clear 新增样本 110 → 117，draft 共 173 条；与 gold 合并后总量 207
+### Ambiguous 完成（2026-12-08）
+
+draft 中 Ambiguous 40 / 40 全部填完，11 个槽位数量与
+  coverage 目标逐一对齐。`ambiguous_036` ~ `038` 为 `aggregation_grain`，分别用支付金额、
+  商品运费、分期数，按 1:N 重复率选材、避开 review；`ambiguous_048` ~ `050` 为 `null_policy`，
+  覆盖品类 NULL 归 unknown（销量计数、商品平均重量）与评价文本 NULL 是否按 0 参与平均。
+  所有新增样本均实测两条候选可执行、结果不同且稳定。
+  `ambiguous_043` 的空壳槽位由 `positive_review_definition` 调整为 `order_status_scope`
+### Edge 完成（2026-12-08）
+
+draft 中 Edge 20 / 20 全部填完（`edge_011` ~ `edge_030`），
+  Edge-30 配额已满。错误码分布：`column_not_found` 2 / `table_not_allowed` 4 /
+  `syntax_error` 3 / `undefined_function` 4 / `grouping_error` 3 / `ambiguous_column` 2 /
+  `cardinality_violation` 1 / `type_mismatch` 1。20 条 gold 全部通过校验
+  （可执行、未截断、两次结果一致）；每条均用沙箱实测了预期错误码确实成立。
+  `table_not_found` 因白名单前置校验不可达，4 条配额统一改为 `table_not_allowed`
+### Ambiguous 修复（2026-12-08）
+
+修正 5 条历史不合格样本——`ambiguous_026` 改为销售额 Top 10
+  避免 3000+ 卖家被截断；`041` 换卖家（customer_unique_id 1824 vs customer_id 1854）；
+  `043` 换客户（17 单 vs 15 单 delivered）；`044` 换店铺（≥4 分 1226 条 vs 5 分 869 条）；
+  `047` 换客户（全部订单 3 个卖家 vs 仅 delivered 2 个）。draft 全量校验 173/173 通过
+### 评测集合并与切分完成（2026-12-08）
+
+`draft.json` 并入 `gold.json`，按内容去重后
+  207 条（Clear 127 / Ambiguous 50 / Edge 30）。两文件有 4 组 id 冲突
+  （`clear_031`~`034` 内容不同），draft 侧已改号为 `clear_124`~`127`。新增
+  `scripts/split_eval.py`：原 30 条固定 dev，其余 177 条按 (category, difficulty)
+  分层、seed=42、最大余数法分配，切分结果 dev 140 / test 67；9 个分层 test 均 ≥2。
+  全量校验 207/207 通过（可执行、未截断、两次结果一致、歧义候选有分歧）。
+  test 已封存：44 Clear / 15 Ambiguous / 8 Edge，内容 sha256
+  `d91a1691b89c17425c882399b4a88e317b4b8fc0ca2f929d8e7abae025b93144`
+### 算子 / 表标签一致性审计与加载闸门（2026-12-08）
+
+新增
+  `sqlmate/evaluation/dataset/label_check.py`，用 sqlglot AST 从 `gold_sql` 反推实际
+  `tables` / `operators` 集合，与标注做精确集合比较（不多标、不漏标），并接入
+  `validate_raw_samples` 作为加载硬闸门——不一致即拒绝加载。按"算"口径，
+  `date_trunc` 对 `DATE_TRUNC` / `EXTRACT(<时间单位>)` / `TO_CHAR` 一视同仁
+  （sqlglot 中分别解析为 `TimestampTrunc` / `Extract` / `TimeToStr`）；
+  `order_limit` 须 `ORDER BY` 与 `LIMIT` 同时出现；`null_handling` 不含
+  `NULLS LAST`；`tables` 排除 CTE 别名。据此修复 `gold.json` 16 处标签
+  （10 处 `order_limit` 误标、`clear_115` 的 `null_handling` 误标、
+  `ambiguous_037` / `ambiguous_044` 多标、`edge_021` / `edge_022` 的
+  `date_trunc` 漏标、`edge_023` 的 `max` 漏标），并给 `smoke.json` 补齐
+  `tables` / `operators` 字段。全量校验 gold 207/207、smoke 10/10 通过；
+  新增单测 22 条，测试 127 → 182 passed。test 样本仅改 `operators` 字段，
+  封存内容（question / gold_sql / category / difficulty）未动
+### 诊断与归因
+
+- 诊断观测字段：逐题输出 `expected_error_hit`；`summary.json` 增加 `expected_error`
+  统计以及 `attribution_by_category` / `attribution_by_operator` 分层切片
+- 语义错误归因：八类标签 + 固定优先级规则（`sqlmate/evaluation/adjudication/attribution.py`），
+  执行错误沿用沙箱错误码，首轮 attempt 与顶层 attribution 同步落盘
+- `summary.json` 输出 `failure_types` / `semantic_failures` / `semantic_errors` /
+  `unknown_semantic`，`failures.md` 展示归因说明与证据
+- 沙箱补充结构化错误码：grouping_error / undefined_function / ambiguous_column / invalid_datetime
+- CLI 支持 `--stage` / `--no-save` / `--run-dir` 并输出产物路径
+- `--stage` 默认值从 `m0` 改为 `diag`（2026-12-08）：阶段 1 诊断/冒烟与阶段 2 的 M0 基线不再共用 stage 标签，避免 artifacts 混淆；阶段基线需显式传 `--stage m0` / `m1` / `m2` / `m3`（`cli` / `runner` / `RunRecorder.create` 三处默认值同步，附单测）
+- CLI 参数转发的无 LLM 单测覆盖（含 `--json` 输出隔离）
+- 产物目录、是否落盘、thinking 开关可通过 settings / 环境变量配置
+### 诊断冒烟（30 条）跑通，产出第一版错误分布并完成 9 条失败的人工校准
+
+（见下节）
+- 修复归因规则 SC-008 / SC-009（时间谓词语义归一化 + 表差异根因判断与降级），补 16 个单测；修复后新 run 验证自动分布接近人工校准，修复前 run 保留为 before 基线（见下节）
+- 测试：183 passed
+## 诊断冒烟第一版错误分布（30 条，2026-12-05）
+
+> 本节及下节的「修复前 / 修复后」均指 2026-12-05 的两次 30 条诊断冒烟 run，仅用于验证归因规则修复效果；与阶段 2（M0 基线，dev 140 全量）、阶段 3（M1 口径+检索）无关。
+
+- run_id：`20261205T161912_all_deepseek-v4-flash-0731-w8a8_0d6b00`
+- 模型：DeepSeek-V4-Flash-0731-W8A8，temperature=0，seed=42，thinking=off
+- 数据集：`data/eval/gold.json`（30 条），sha256 `0d6b00…`
+- 产物：`artifacts/runs/20261205T161912_all_deepseek-v4-flash-0731-w8a8_0d6b00/`（gitignore，结论已写回本文件）
+
+### 总体指标
+
+| 指标 | 数值 |
+|---|---|
+| 样本数 | 30 |
+| 执行通过率 | 30/30 = 100% |
+| EX | 21/30 = 70% |
+| 语义失败数 | 9（全部已归因，unknown_semantic=0） |
+| gold 错误 / LLM 错误 | 0 / 0 |
+| 总 tokens | 41208（input 39709 / output 1499） |
+| 延迟 p50 / p95 / max | 1.59s / 62.36s / 70.85s（存在网关侧尖峰） |
+
+### 分层 EX（分母为各层样本数 10）
+
+| 层级 | EX | 执行通过率 |
+|---|---|---|
+| clear | 8/10 = 80% | 10/10 |
+| ambiguous | 6/10 = 60% | 10/10 |
+| edge | 7/10 = 70% | 10/10 |
+
+### 自动归因分布（首轮，分母 = 语义失败数 9）
+
+| 标签 | 自动计数 | 占比 |
+|---|---|---|
+| wrong_time_basis | 3 | 33.3% |
+| wrong_table | 3 | 33.3% |
+| wrong_filter | 2 | 22.2% |
+| wrong_join_path | 1 | 11.1% |
+
+### 人工校准（9 条逐条）
+
+失败分布唯一来源为首轮 `attempts[0]`。下表"人工标签"为逐条核对 gold SQL 与预测 SQL 后的主根因。
+
+| id | category | 自动标签 | 人工标签 | 一致 | 根因说明 |
+|---|---|---|---|---|---|
+| clear_008 | clear | wrong_time_basis | wrong_filter | ✗ | `EXTRACT(YEAR)=2017` 与半开区间 `[2017-01-01, 2018-01-01)` 对 timestamp **语义等价**；真正差异是预测多加了 `order_status != 'canceled'`。time 谓词的文本差异抢先命中，掩盖了 filter |
+| clear_009 | clear | wrong_time_basis | wrong_filter | ✗ | time 差异是无害的 `order_purchase_timestamp IS NOT NULL`（全表近乎非空）；真正差异是预测多加了 `order_status = 'delivered'` |
+| ambiguous_001 | ambiguous | wrong_time_basis | wrong_time_basis | ✓ | 滚动 30 天（max 时间锚点）vs 自然月（current_date 锚点），口径确不同 |
+| ambiguous_002 | ambiguous | wrong_table | wrong_filter | ✗ | 多 join `orders` 仅为加 `order_status NOT IN (...)`；表选对、金额口径对，主因是多加 filter，`wrong_table` 过粗 |
+| ambiguous_005 | ambiguous | wrong_table | wrong_result_shape | ✗ | 卖家与销量均正确，仅多输出 `seller_city` / `seller_state` 两列导致列数不等（gold=2, pred=4），非选错表 |
+| ambiguous_006 | ambiguous | wrong_table | wrong_column（金额口径） | ✗ | 金额来源错：gold 用 `order_payments.payment_value`，预测用 `order_items.price + freight_value`，属业务口径而非选表 |
+| edge_002 | edge | wrong_join_path | wrong_join_path | △ | 预测用 LEFT JOIN + COALESCE 把 NULL 品类归为 `unknown` 并计入，gold 用 INNER JOIN + IS NOT NULL 排除；join 类型是直接原因，根因是 null_policy（当前无专门标签，暂归 wrong_join_path） |
+| edge_007 | edge | wrong_filter | wrong_filter | ✓ | 预测多加 `order_status = 'delivered'` |
+| edge_008 | edge | wrong_filter | wrong_filter | ✓ | 预测多加 `order_status != 'canceled'` |
+
+一致 3 条（ambiguous_001、edge_007、edge_008），基本一致 1 条（edge_002），不一致/过粗 5 条。
+
+### 校准后分布（分母 = 语义失败数 9）
+
+| 人工标签 | 计数 | 占比 | 样本 |
+|---|---|---|---|
+| wrong_filter | 5 | 55.6% | clear_008, clear_009, ambiguous_002, edge_007, edge_008 |
+| wrong_time_basis | 1 | 11.1% | ambiguous_001 |
+| wrong_result_shape | 1 | 11.1% | ambiguous_005 |
+| wrong_column（金额口径） | 1 | 11.1% | ambiguous_006 |
+| wrong_join_path | 1 | 11.1% | edge_002 |
+
+### 自动 vs 校准差异
+
+| 标签 | 自动 | 校准 | 差值 | 说明 |
+|---|---|---|---|---|
+| wrong_filter | 2 | 5 | +3 | 被 wrong_time_basis / wrong_table 抢走，自动严重低估 |
+| wrong_time_basis | 3 | 1 | -2 | 时间谓词文本等价被误判为差异（SC-008） |
+| wrong_table | 3 | 0 | -3 | 表集合不同只是表象，根因是 filter / shape / 金额口径（SC-009） |
+| wrong_result_shape | 0 | 1 | +1 | 被 wrong_table 掩盖 |
+| wrong_column | 0 | 1 | +1 | 被 wrong_table 掩盖 |
+
+### 关键洞察（指导阶段 3）
+
+1. **真实最大根因是 `wrong_filter`（5/9 = 56%），且全部是"模型默认过滤 `order_status`"**：clear_008/009、ambiguous_002、edge_007/008 都是模型自作主张加了 `order_status != 'canceled'` / `= 'delivered'`，而 gold 口径（`semantics` 标注）大多不要求过滤 status。这是**系统性行为偏差**，不是 schema 问题。
+2. **`wrong_table` 自动标签 3/3 被人工改判**：模型没有选错表。若按自动分布决策，会误判为"优先做 Schema 检索"，但实际模型的表选择能力很强（见下节 edge 陷阱 0/10 全失效）。
+3. **结论：阶段 3 应优先做业务口径层**（"不默认过滤 order_status"的口径约束 + 金额 / 时间口径澄清注入 prompt），Schema 检索对当前模型收益低。
+
+### edge 的 `expected_error` 复核（0/10 命中）
+
+10 个 edge 陷阱对 DeepSeek-V4-Flash **全部失效**：8 个 `column_not_found`（列名拼写臆造，如 `length`→`lenght`、`state`→`customer_state`）、1 个 `cardinality_violation`（子查询多行用 `=`）、1 个 `syntax_error`（MySQL 的 `DATE_FORMAT`）。模型一个预期的低级错误都没犯。
+
+其中 edge_002 / edge_007 / edge_008 虽然失败，但失败原因是**高阶语义错误**（null_policy、多加 status 过滤），并非预设陷阱。
+
+**结论**：
+- 保留 `expected_error` 字段与统计（记录题目设计意图，仍有观测价值）；
+- `0/10` **不作为模型失败指标**，不据此说"edge 表现好"；
+- Edge 的边界不因命中率低而改变：**只放执行错误陷阱，语义陷阱归 Clear / Ambiguous**
+  （唯一口径见 `coverage.md` §8 与 `dataset_authoring_guide.md` §6）。扩集到 Edge-30 时
+  陷阱类型不变，只在错误码维度去集中化（补 `table_not_allowed` / `undefined_function` /
+  `grouping_error` / `ambiguous_column` 等未覆盖码），**不新增语义类预期错误**，
+  也不得伪造 `expected_error` 掩盖语义问题。
+
+### 归因规则发现的问题（已修复，见修复后验证；修复前 run 保持为 before 基线）
+
+- **SC-008**：`time_predicates` 用文本集合比较，把语义等价的时间谓词（`EXTRACT(YEAR)=2017` vs 半开区间）和无害谓词（`order_purchase_timestamp IS NOT NULL`）当成差异，导致 `wrong_time_basis` 抢先命中，掩盖真正的 `wrong_filter`（clear_008 / clear_009）。
+- **SC-009**：`wrong_table` 判定只看表集合是否相同且优先级最高，"多 join 一张表做过滤 / 多输出列 / 换金额口径"被一概标为 `wrong_table`，掩盖 `wrong_filter` / `wrong_result_shape` / `wrong_column` 根因（ambiguous_002 / 005 / 006）。
+
+详见 `docs/spotchecks.md`。已修复并经修复后 run 验证（见下节），修复前 run 保留为 before 基线。
+
+## 归因规则修复验证（30 条诊断冒烟，修复后，2026-12-05）
+
+- run_id：`20261205T181900_all_deepseek-v4-flash-0731-w8a8_0d6b00`（与修复前 run 同模型 / temp=0 / seed=42，dataset sha256 后缀相同，修复前 run 保留为 before 基线）
+- 产物：`artifacts/runs/20261205T181900_all_deepseek-v4-flash-0731-w8a8_0d6b00/`
+- 验证目的：确认修复归因规则后，自动分布是否收敛到接近人工校准的分布，且不影响 SQL 生成与 EX 结果。
+
+### 总体指标（修复前 → 修复后）
+
+| 指标 | 修复前 | 修复后 |
+|---|---|---|
+| EX | 21/30 = 70.0% | 21/30 = 70.0%（未变，证明 SQL 生成可复现） |
+| 执行通过率 | 30/30 | 30/30 |
+| 语义失败数 | 9 | 9 |
+| unknown_semantic | 0 | 0（修复未引入未归因） |
+| 测试覆盖 | 111 passed | 127 passed（+16 单测） |
+
+分层 EX（clear / ambiguous / edge = 80% / 60% / 70%）与修复前完全一致，说明改动仅影响归因标签，不影响模型输出与执行。
+
+### 首轮归因标签分布：修复前 vs 修复后 vs 人工校准（分母 9）
+
+| 标签 | 修复前 | 修复后 | 人工校准 | 修复后与人工一致 |
+|---|---|---|---|---|
+| wrong_filter | 2 | **5** | 5 | ✓ |
+| wrong_time_basis | 3 | **1** | 1 | ✓ |
+| wrong_table | 3 | **0** | 0 | ✓ |
+| wrong_join_path | 1 | 1 | 1 | ✓ |
+| wrong_aggregation_grain | 0 | 2 | 0 | ✗（见下） |
+| wrong_result_shape | 0 | 0 | 1 | — |
+| wrong_column | 0 | 0 | 1 | — |
+
+### 逐条变化
+
+| id | 修复前标签 | 修复后标签 | 人工标签 | 说明 |
+|---|---|---|---|---|
+| clear_008 | wrong_time_basis | **wrong_filter** | wrong_filter | 时间谓词语义归一化后不再误判，浮现真正的 status 过滤 |
+| clear_009 | wrong_time_basis | **wrong_filter** | wrong_filter | `IS NOT NULL` 归入 filter，不再计入 time 差异 |
+| ambiguous_001 | wrong_time_basis | wrong_time_basis | wrong_time_basis | 真实时间口径差异（滚动 30 天 vs 自然月），保留 |
+| ambiguous_002 | wrong_table | **wrong_filter** | wrong_filter | 多 join orders 仅为加 filter，表降级后浮现 filter |
+| ambiguous_005 | wrong_table | **wrong_aggregation_grain** | wrong_result_shape | 多输出 2 列；静态可见 group_by 差异，归到聚合粒度（业务语义应是结果形状） |
+| ambiguous_006 | wrong_table | **wrong_aggregation_grain** | wrong_column | 金额口径错；静态可见 group_by 差异，归到聚合粒度（业务语义应是选列/金额口径） |
+| edge_002 | wrong_join_path | wrong_join_path | wrong_join_path | 不变 |
+| edge_007 | wrong_filter | wrong_filter | wrong_filter | 不变 |
+| edge_008 | wrong_filter | wrong_filter | wrong_filter | 不变 |
+
+### 结论
+
+1. **核心目标达成**：`wrong_table` 3→0（消除"误导做 Schema 检索"）、`wrong_time_basis` 3→1（消除时间谓词误判）、`wrong_filter` 2→5（浮现真实最大根因"模型默认过滤 order_status"）。7/9 与人工校准完全一致。
+2. **已知局限**：ambiguous_005 / ambiguous_006 落到 `wrong_aggregation_grain`。这两条静态可见 `GROUP BY` 差异，规则按优先级归到聚合粒度；人工根因是"多输出列"（结果形状）和"金额口径"（业务选列），需要业务语义理解才能精确区分。当前静态规则接受此状态，测试中断言为 `wrong_aggregation_grain` 并注释说明；若后续引入业务口径层可再精确化。
+3. **阶段 3 决策不变且更可信**：真实最大根因是 `wrong_filter`（5/9 = 56%，全部是模型默认过滤 `order_status`），应优先做业务口径层；Schema 检索对当前模型收益低（修复后的 wrong_table=0 进一步印证）。
+4. 修复前与修复后产物均落盘，修复前为 before 基线不覆盖。
+

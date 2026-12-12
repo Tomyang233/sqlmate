@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLD_PATH = ROOT / "data" / "eval" / "gold.json"
@@ -80,7 +81,7 @@ EDGE_BATCHES = [
 ]
 
 
-def _existing_max_seq(gold: list[dict], category: str) -> int:
+def _existing_max_seq(gold: list[dict[str, Any]], category: str) -> int:
     """现有样本中该类别的最大序号（id 形如 clear_010 → 10）。"""
     prefix = f"{category}_"
     seqs = []
@@ -97,7 +98,7 @@ def _difficulty_seq(simple: int, medium: int, hard: int) -> list[str]:
     return ["simple"] * simple + ["medium"] * medium + ["hard"] * hard
 
 
-def _base_sample(category: str, seq: int, difficulty: str) -> dict:
+def _base_sample(category: str, seq: int, difficulty: str) -> dict[str, Any]:
     return {
         "id": f"{category}_{seq:03d}",
         "category": category,
@@ -113,7 +114,7 @@ def _base_sample(category: str, seq: int, difficulty: str) -> dict:
     }
 
 
-def build_clear(seq: int) -> tuple[list[dict], int]:
+def build_clear(seq: int) -> tuple[list[dict[str, Any]], int]:
     samples = []
     for _name, s, m, h in CLEAR_BATCHES:
         for diff in _difficulty_seq(s, m, h):
@@ -122,7 +123,7 @@ def build_clear(seq: int) -> tuple[list[dict], int]:
     return samples, seq
 
 
-def build_ambiguous(seq: int) -> tuple[list[dict], int]:
+def build_ambiguous(seq: int) -> tuple[list[dict[str, Any]], int]:
     samples = []
     for _name, s, m, h, slots in AMBIGUOUS_BATCHES:
         diffs = _difficulty_seq(s, m, h)
@@ -139,7 +140,7 @@ def build_ambiguous(seq: int) -> tuple[list[dict], int]:
     return samples, seq
 
 
-def build_edge(seq: int) -> tuple[list[dict], int]:
+def build_edge(seq: int) -> tuple[list[dict[str, Any]], int]:
     samples = []
     for _name, s, m, h, codes in EDGE_BATCHES:
         diffs = _difficulty_seq(s, m, h)
@@ -195,7 +196,7 @@ def main() -> int:
     print("\n待填字段：question / gold_sql / semantics（必含 row_grain）；"
           "ambiguous 另填 user_intent + candidate_sqls；edge 确认陷阱成立。")
     print("填完一批后并入 gold.json，再跑："
-          "uv run python -m sqlmate.evaluation.validate --file data/eval/gold.json")
+          "uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/gold.json")
     return 0
 
 

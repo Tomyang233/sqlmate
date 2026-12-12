@@ -1,12 +1,12 @@
 import pytest
 
-from sqlmate.evaluation.attribution import (
+from sqlmate.evaluation.adjudication.attribution import (
     UNKNOWN_LABEL,
     attribute_semantic,
     extract_features,
     normalize_sql,
 )
-from sqlmate.evaluation.dataset import Ambiguity, EvalSample
+from sqlmate.evaluation.dataset.dataset import Ambiguity, EvalSample
 from sqlmate.execution.sandbox import SandboxResult
 
 

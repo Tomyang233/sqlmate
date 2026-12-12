@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from sqlmate.evaluation.dataset import (
+from sqlmate.evaluation.dataset.dataset import (
     DatasetError,
     load_samples,
     parse_sample,
@@ -272,6 +272,7 @@ def test_summarize_groups_by_dimension():
         "execution_rate": 1.0,
         "ex": 1,
         "ex_rate": 0.5,
+        "noise_band_pp": 150.0,
     }
     assert summary["by_category"]["edge"]["total"] == 1
     assert summary["by_split"]["dev"]["ex_rate"] == 0.5

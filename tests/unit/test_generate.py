@@ -112,6 +112,31 @@ def test_generate_sql_forwards_business_semantics():
     assert BUSINESS_SEMANTICS in model.messages[-1].content
 
 
+def test_build_user_prompt_without_clarification_is_verbatim_default():
+    question = "一共有多少个订单？"
+
+    assert build_user_prompt(question, clarification=None) == build_user_prompt(question)
+
+
+def test_build_user_prompt_injects_single_clarification_interpretation():
+    question = "最近一个月销售额是多少？"
+    interpretation = "金额只累计 order_items.price，不含运费"
+
+    prompt = build_user_prompt(question, clarification=interpretation)
+
+    assert "### 澄清口径" in prompt
+    assert interpretation in prompt
+    assert prompt.index("### Schema") < prompt.index("### 澄清口径") < prompt.index("### 问题")
+
+
+def test_generate_sql_forwards_clarification():
+    model = FakeModel("SELECT 1")
+
+    generate_sql("最近一个月销售额是多少？", model=model, clarification="按滚动 30 天")
+
+    assert "### 澄清口径\n按滚动 30 天" in model.messages[-1].content
+
+
 def test_generate_sql_uses_frozen_generation_options(monkeypatch):
     captured: dict = {}
 

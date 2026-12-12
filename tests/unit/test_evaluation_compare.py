@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from sqlmate.evaluation.compare import compare_result_sets
+from sqlmate.evaluation.adjudication.compare import compare_result_sets
 
 
 def test_identical_results():
