@@ -13,12 +13,13 @@ from collections import Counter
 from datetime import datetime, timezone
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 FIELDS = ("category", "difficulty", "split", "scope")
 MISSING = "<missing>"
 
 
-def contingency(left: list[str], right: list[str]) -> dict:
+def contingency(left: list[str], right: list[str]) -> dict[str, Any]:
     """原始 Cramér's V；退化表返回 None，附稀疏性诊断。"""
     rows, columns = sorted(set(left)), sorted(set(right))
     counts = Counter(zip(left, right))
@@ -42,7 +43,7 @@ def contingency(left: list[str], right: list[str]) -> dict:
     }
 
 
-def analyze(samples: list[dict]) -> dict:
+def analyze(samples: Any) -> dict[str, Any]:
     if not isinstance(samples, list):
         raise ValueError("输入必须为题目对象数组")
     normalized = []
@@ -99,11 +100,11 @@ def analyze(samples: list[dict]) -> dict:
     }
 
 
-def markdown(report: dict) -> str:
+def markdown(report: dict[str, Any]) -> str:
     def escape(value: object) -> str:
         return str(value).replace("|", "\\|").replace("\n", " ").replace("\r", " ")
 
-    def table(headers: list, rows: list) -> list[str]:
+    def table(headers: list[str], rows: list[Any]) -> list[str]:
         return ["| " + " | ".join(map(escape, headers)) + " |",
                 "| " + " | ".join("---" for _ in headers) + " |",
                 *("| " + " | ".join(map(escape, row)) + " |" for row in rows), ""]

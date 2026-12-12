@@ -20,6 +20,7 @@ import math
 import random
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 CATEGORIES = ("clear", "ambiguous", "edge")
 PINNED_DEV_IDS = {f"{cat}_{n:03d}" for cat in CATEGORIES for n in range(1, 11)}
@@ -42,10 +43,10 @@ def allocate(test_size: int, counts: dict[tuple[str, str], int], total: int) -> 
 
 
 def split_samples(
-    samples: list[dict],
+    samples: list[dict[str, Any]],
     test_size: int = DEFAULT_TEST_SIZE,
     seed: int = DEFAULT_SEED,
-) -> tuple[list[dict], dict]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pool = [item for item in samples if item["id"] not in PINNED_DEV_IDS]
     strata: dict[tuple[str, str], list[str]] = defaultdict(list)
     for item in pool:
@@ -65,7 +66,7 @@ def split_samples(
         rng.shuffle(ids)
         test_ids.update(ids[: alloc[key]])
 
-    assigned: list[dict] = []
+    assigned: list[dict[str, Any]] = []
     for item in samples:
         if item["id"] in PINNED_DEV_IDS:
             split = "dev"
@@ -73,7 +74,7 @@ def split_samples(
             split = "test" if item["id"] in test_ids else "dev"
         assigned.append({**item, "split": split})
 
-    summary = {
+    summary: dict[str, Any] = {
         "total": len(samples),
         "test": sum(1 for item in assigned if item["split"] == "test"),
         "dev": sum(1 for item in assigned if item["split"] == "dev"),
@@ -95,7 +96,7 @@ def split_samples(
     return assigned, summary
 
 
-def test_seal(samples: list[dict]) -> str:
+def test_seal(samples: list[dict[str, Any]]) -> str:
     """test 子集的内容摘要，用于封存校验。"""
     payload = [
         {k: item[k] for k in ("id", "question", "gold_sql", "category", "difficulty")}

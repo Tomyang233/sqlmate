@@ -33,17 +33,23 @@ def _pct(value: float) -> str:
     return f"{value * 100:.2f}%"
 
 
+def _compact_counts(counts: dict[str, Any]) -> str:
+    return "、".join(f"{key} {value}" for key, value in sorted(counts.items())) or "—"
+
+
 def _layer_table(title: str, layer: dict[str, Any], key_header: str) -> list[str]:
     lines = [
         f"### {title}",
         "",
-        f"| {key_header} | 样本数 | EX | EX 率 | 执行通过率 |",
-        "| --- | ---: | ---: | ---: | ---: |",
+        f"| {key_header} | 样本数 | EX | EX 率 | 执行通过率 | 噪声带 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for key, block in layer.items():
+        nb = block.get("noise_band_pp")
+        nb_text = f"{nb:.2f}pp" if isinstance(nb, (int, float)) else "—"
         lines.append(
             f"| {key} | {block['total']} | {block['ex']} | "
-            f"{_pct(block['ex_rate'])} | {_pct(block['execution_rate'])} |"
+            f"{_pct(block['ex_rate'])} | {_pct(block['execution_rate'])} | {nb_text} |"
         )
     lines.append("")
     return lines
@@ -66,47 +72,100 @@ def build_report(run_dir: Path, samples: int) -> str:
         "",
         f"- stage：`{run['stage']}`",
         f"- split：`{dataset.get('split') or 'all'}`（样本 {dataset['sample_count']} 条）",
+        f"- fast 切片：`{dataset.get('fast_slice') or '无（全量）'}`",
         f"- 数据集 sha256：`{dataset['sha256']}`",
         f"- 生成时间：{run.get('finished_at') or '未完成'}",
         "",
-        "## 总体指标",
+        "## 切片汇总（单 run；信号判定需配对比较：scripts/compare_runs.py）",
         "",
-        "| 指标 | 值 |",
-        "| --- | ---: |",
-        f"| EX | {summary['ex']} / {summary['total']}（{_pct(summary['ex_rate'])}） |",
-        f"| 执行通过率 | {_pct(summary['execution_rate'])} |",
-        f"| EX（排除 LLM 错误） | {_pct(summary['ex_rate_excluding_llm_errors'])} |",
-        f"| gold_error / llm_error | {summary['gold_errors']} / {summary['llm_errors']} |",
-        f"| 平均 / P50 / P95 延迟 | {summary['avg_latency_s']:.2f}s / "
-        f"{summary['p50_latency_s']:.2f}s / {summary['p95_latency_s']:.2f}s |",
-        f"| tokens（输入 / 输出 / 合计） | {summary['tokens']['input_tokens']} / "
-        f"{summary['tokens']['output_tokens']} / {summary['tokens']['total_tokens']} |",
-        "",
-        "## 配置清单",
-        "",
-        "| 项 | 值 |",
-        "| --- | --- |",
-        f"| 模型 | `{model['name']}` |",
-        f"| 网关 | `{model['base_url']}` |",
-        f"| 温度 / seed | {model['temperature']} / {model['seed']} |",
-        f"| thinking | {model['enable_thinking']}（{model.get('thinking_style')}） |",
-        f"| system_prompt_hash | `{run['code']['system_prompt_hash']}` |",
-        f"| schema_hash | `{run['code']['schema_hash']}` |",
-        f"| manifest_sha256 | `{run['database']['manifest_sha256']}` |",
-        f"| statement_timeout / max_rows | {run['database']['statement_timeout_ms']}ms / "
-        f"{run['database']['max_rows']} |",
+        "> 噪声带 = 3/n pp；单 run 只给阈值，变化是否为信号要与基线配对看。",
+        "> 落在噪声带内的切片不进归因会（方法见 docs/experiment_protocol.md）。",
         "",
     ]
 
     for title, key_header in (
+        ("按难度", "difficulty"),
         ("按类别", "category"),
         ("按 scope", "scope"),
-        ("按难度", "difficulty"),
-        ("按涉及表数量", "table_count"),
+        ("单表/多表", "table_count"),
+        ("按算子", "operator"),
+        ("按歧义槽位", "ambiguity"),
     ):
         layer = summary.get(f"by_{key_header}")
         if layer:
             lines.extend(_layer_table(title, layer, key_header))
+
+    lines.extend(
+        [
+            "## 总体指标",
+            "",
+            "| 指标 | 值 |",
+            "| --- | ---: |",
+            f"| EX | {summary['ex']} / {summary['total']}（{_pct(summary['ex_rate'])}） |",
+            f"| EX@first（首轮基线） | {summary.get('ex_first', summary['ex'])} / "
+            f"{summary['total']}（{_pct(summary.get('ex_first_rate', summary['ex_rate']))}） |",
+            f"| EX@final（澄清后） | {summary.get('ex_final', summary['ex'])} / "
+            f"{summary['total']}（{_pct(summary.get('ex_final_rate', summary['ex_rate']))}） |",
+            f"| 执行通过率 | {_pct(summary['execution_rate'])} |",
+            f"| EX（排除 LLM 错误） | {_pct(summary['ex_rate_excluding_llm_errors'])} |",
+            f"| gold_error / llm_error | {summary['gold_errors']} / {summary['llm_errors']} |",
+            f"| 平均 / P50 / P95 延迟 | {summary['avg_latency_s']:.2f}s / "
+            f"{summary['p50_latency_s']:.2f}s / {summary['p95_latency_s']:.2f}s |",
+            f"| tokens（输入 / 输出 / 合计） | {summary['tokens']['input_tokens']} / "
+            f"{summary['tokens']['output_tokens']} / {summary['tokens']['total_tokens']} |",
+            "",
+            "## 配置清单",
+            "",
+            "| 项 | 值 |",
+            "| --- | --- |",
+            f"| 模型 | `{model['name']}` |",
+            f"| 网关 | `{model['base_url']}` |",
+            f"| 温度 / seed | {model['temperature']} / {model['seed']} |",
+            f"| thinking | {model['enable_thinking']}（{model.get('thinking_style')}） |",
+            f"| system_prompt_hash | `{run['code']['system_prompt_hash']}` |",
+            f"| schema_hash | `{run['code']['schema_hash']}` |",
+            f"| manifest_sha256 | `{run['database']['manifest_sha256']}` |",
+            f"| statement_timeout / max_rows | {run['database']['statement_timeout_ms']}ms / "
+            f"{run['database']['max_rows']} |",
+            "",
+        ]
+    )
+
+    clarify = summary.get("clarify") or {}
+    if clarify.get("enabled"):
+        transitions = summary.get("transitions") or {}
+        tokens_split = clarify.get("tokens") or {}
+        latency_split = clarify.get("latency_s") or {}
+        lines.extend(
+            [
+                "## 澄清统计",
+                "",
+                "| 指标 | 值 |",
+                "| --- | ---: |",
+                f"| 失败 → 正确 / 正确 → 失败 | {transitions.get('fixed', 0)} / "
+                f"{transitions.get('regressed', 0)}"
+                f"（净增 {transitions.get('net', 0):+d}） |",
+                f"| 平均轮数（全体 / 实际追问） | "
+                f"{float(clarify.get('avg_turns_all') or 0):.2f} / "
+                f"{float(clarify.get('avg_turns_asked') or 0):.2f} |",
+                f"| 检测命中 / 分歧 | {clarify.get('detected', 0)} / "
+                f"{clarify.get('divergent', 0)} |",
+                f"| oracle outcome | {_compact_counts(clarify.get('oracle_outcomes') or {})} |",
+                f"| 终止原因 | {_compact_counts(clarify.get('terminated_reasons') or {})}"
+                f"（降级 {clarify.get('degraded', 0)}） |",
+                f"| tokens（检测 / 首轮 / 澄清轮 / 合计） | "
+                f"{(tokens_split.get('detection') or {}).get('total_tokens', 0)} / "
+                f"{(tokens_split.get('first_turn') or {}).get('total_tokens', 0)} / "
+                f"{(tokens_split.get('clarify_turns') or {}).get('total_tokens', 0)} / "
+                f"{(tokens_split.get('total') or {}).get('total_tokens', 0)} |",
+                f"| 延迟（检测 / 首轮 / 澄清轮 / 合计） | "
+                f"{float(latency_split.get('detection') or 0):.2f}s / "
+                f"{float(latency_split.get('first_turn') or 0):.2f}s / "
+                f"{float(latency_split.get('clarify_turns') or 0):.2f}s / "
+                f"{float(latency_split.get('total') or 0):.2f}s |",
+                "",
+            ]
+        )
 
     lines.extend(["## 失败归因（首轮）", ""])
     attribution = summary.get("attribution") or {}

@@ -18,6 +18,9 @@ from typing import Iterable
 from sqlglot import parse_one
 from sqlglot import exp
 
+# sqlglot 未在包级导出 Expression，运行时从 expressions 包可用
+from sqlglot.expressions import Expression  # pyright: ignore[reportPrivateImportUsage]
+
 # EXTRACT 可视为时间粒度化的时间单位（与 date_trunc 语义等价）
 _GRANULARITY_UNITS = frozenset(
     {
@@ -39,7 +42,7 @@ def infer_tables(sql: str) -> set[str]:
     }
 
 
-def _has_time_predicate(node: exp.Expression) -> bool:
+def _has_time_predicate(node: Expression) -> bool:
     """节点内是否对时间列做了比较 / 区间过滤，或用 EXTRACT 做条件。"""
     for predicate in node.find_all(exp.Binary):
         if isinstance(predicate, (exp.GT, exp.GTE, exp.LT, exp.LTE, exp.EQ, exp.NEQ)):

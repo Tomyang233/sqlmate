@@ -35,7 +35,7 @@ from ..agent.generate import SYSTEM_PROMPT
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
 from ..settings import PROJECT_ROOT, Settings, get_settings
-from .dataset import EvalSample
+from .dataset.dataset import EvalSample
 
 SCHEMA_VERSION = 1
 MANIFEST_PATH = PROJECT_ROOT / "data" / "manifest.md"
@@ -44,7 +44,7 @@ INDEX_HEADER = """# 运行索引
 
 > 每轮评测结束时自动更新，同一 run_id（续跑）会覆盖原行；仅保留最近一轮的状态。
 > 2026-12-08 之前的目录为旧命名，其 stage 可能沿用历史标签（如 30 条冒烟也标 `m0`），
-> 以 `docs/status.md` 的说明为准。
+> 以 `docs/history.md` 的说明为准。
 > 报告用 `uv run python scripts/report_run.py <run_dir>` 生成。
 
 | run_id | stage | split | 样本数 | 模型 | EX | 执行率 | 状态 | 完成时间 |
@@ -149,6 +149,30 @@ def _first_attempt_attribution(record: dict[str, Any]) -> dict[str, Any]:
     return attribution if isinstance(attribution, dict) else {}
 
 
+def _resolve_clarify_meta(clarify: bool, max_turns: int) -> dict[str, Any]:
+    """构造 run.json 的 clarify 配置块。
+
+    关闭时直接返回全 None 形状，**不导入澄清栈**，让 M0 / M1 / A0 / A1 单轮 run
+    与澄清模块完全解耦；开启时延迟导入 ``clarify_eval``（它依赖 ``runner``，
+    而 ``runner`` 导入本模块，运行时导入打破循环），锁定版本与 hash。
+    """
+    if not clarify:
+        return {
+            "enabled": False,
+            "max_turns": None,
+            "loop_version": None,
+            "eval_version": None,
+            "simulator_version": None,
+            "protocol_version": None,
+            "protocol_hash": None,
+            "intent_mapping_version": None,
+            "intent_mapping_hash": None,
+        }
+    from .clarify.clarify_eval import clarify_run_meta
+
+    return clarify_run_meta(True, max_turns)
+
+
 def _build_meta(
     run_id: str,
     dataset_path: Path,
@@ -158,6 +182,10 @@ def _build_meta(
     limit: int | None,
     business_semantics: bool,
     settings: Settings,
+    fast_size: int | None = None,
+    fast_seed: int = 42,
+    clarify: bool = False,
+    max_turns: int = 2,
 ) -> dict[str, Any]:
     dsn = urlparse(settings.sqlmate_dsn)
     llm_host = urlparse(settings.llm_base_url).hostname or ""
@@ -165,7 +193,7 @@ def _build_meta(
         "schema_version": SCHEMA_VERSION,
         "run_id": run_id,
         "stage": stage,
-        "status": "running",
+        "history": "running",
         "started_at": _iso_now(),
         "finished_at": None,
         "dataset": {
@@ -174,6 +202,12 @@ def _build_meta(
             "sample_count": sample_count,
             "split": split,
             "limit": limit,
+            # 两层评测第一层：非空表示本 run 只跑了固定分层小切片，非全量
+            "fast_slice": (
+                {"size": fast_size, "seed": fast_seed}
+                if fast_size is not None
+                else None
+            ),
         },
         "model": {
             "name": _safe_model_name(settings),
@@ -204,6 +238,8 @@ def _build_meta(
             "business_semantics_version": BUSINESS_SEMANTICS_VERSION if business_semantics else None,
         },
         "usage": {"input_tokens": None, "output_tokens": None, "total_tokens": None},
+        # M2 澄清编排配置；单轮 run 为 enabled=False 全 None，续跑时逐项校验
+        "clarify": _resolve_clarify_meta(clarify, max_turns),
     }
 
 
@@ -227,6 +263,10 @@ class RunRecorder:
         run_dir: str | Path | None = None,
         resume: bool = False,
         business_semantics: bool = False,
+        fast_size: int | None = None,
+        fast_seed: int = 42,
+        clarify: bool = False,  # M2 澄清编排开关；默认关闭保持 M0/M1 单轮行为
+        max_turns: int = 2,  # 澄清最大轮次；仅 clarify=True 时生效
         root: str | Path | None = None,
         settings: Settings | None = None,
     ) -> "RunRecorder":
@@ -275,12 +315,51 @@ class RunRecorder:
                     "业务口径开关与 run.json 不一致，不能续跑："
                     f"{recorded_semantics_hash!r} != {expected_semantics_hash!r}"
                 )
-            meta["status"] = "running"
+            expected_fast = (
+                {"size": fast_size, "seed": fast_seed}
+                if fast_size is not None
+                else None
+            )
+            recorded_fast = (meta.get("dataset") or {}).get("fast_slice")
+            if recorded_fast != expected_fast:
+                raise ValueError(
+                    "fast 切片配置与 run.json 不一致，不能续跑："
+                    f"{recorded_fast!r} != {expected_fast!r}"
+                )
+            # 澄清配置逐项校验：开关 / 轮次 / 协议与意图映射的版本及 hash 必须一致，
+            # 否则续跑会把不同协议的轨迹混进同一 run（改协议必须另起 run）。
+            expected_clarify = _resolve_clarify_meta(clarify, max_turns)
+            recorded_clarify = meta.get("clarify") or {}
+            recorded_enabled = bool(recorded_clarify.get("enabled"))
+            if recorded_enabled != expected_clarify["enabled"]:
+                raise ValueError(
+                    "澄清开关与 run.json 不一致，不能续跑："
+                    f"{recorded_enabled!r} != {expected_clarify['enabled']!r}"
+                )
+            if expected_clarify["enabled"]:
+                for key in (
+                    "max_turns",
+                    "loop_version",
+                    "eval_version",
+                    "simulator_version",
+                    "protocol_version",
+                    "protocol_hash",
+                    "intent_mapping_version",
+                    "intent_mapping_hash",
+                ):
+                    if recorded_clarify.get(key) != expected_clarify[key]:
+                        raise ValueError(
+                            f"澄清配置与 run.json 不一致（{key}），不能续跑："
+                            f"{recorded_clarify.get(key)!r} != {expected_clarify[key]!r}"
+                        )
+            meta["history"] = "running"
             meta["finished_at"] = None
             meta.pop("error", None)
             meta["dataset"]["sample_count"] = len(samples)
             meta["dataset"]["split"] = split
             meta["dataset"]["limit"] = limit
+            meta["dataset"]["fast_slice"] = expected_fast
+            meta["clarify"] = expected_clarify
             recorder = cls(target, meta)
             recorder.records = _load_records(recorder.items_path)
             recorder._write_meta()
@@ -296,6 +375,10 @@ class RunRecorder:
             limit=limit,
             business_semantics=business_semantics,
             settings=resolved_settings,
+            fast_size=fast_size,
+            fast_seed=fast_seed,
+            clarify=clarify,
+            max_turns=max_turns,
         )
         recorder = cls(target, meta)
         recorder._write_meta()
@@ -329,13 +412,13 @@ class RunRecorder:
             }
 
         self._write_failures()
-        self.meta["status"] = "completed"
+        self.meta["history"] = "completed"
         self.meta["finished_at"] = _iso_now()
         self._write_meta()
         self._update_index(summary)
 
     def fail(self, exc: BaseException) -> None:
-        self.meta["status"] = "failed"
+        self.meta["history"] = "failed"
         self.meta["finished_at"] = _iso_now()
         self.meta["error"] = f"{type(exc).__name__}: {exc}"
         self._write_meta()
@@ -366,7 +449,7 @@ class RunRecorder:
             f"| {self.meta['run_id']} | {self.meta.get('stage')} | "
             f"{dataset.get('split') or 'all'} | {dataset.get('sample_count')} | "
             f"{str(model.get('name')).replace('|', '/')} | {ex_text} | {execution_text} | "
-            f"{self.meta.get('status')} | {self.meta.get('finished_at') or '—'} |"
+            f"{self.meta.get('history')} | {self.meta.get('finished_at') or '—'} |"
         )
         path.write_text(INDEX_HEADER + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
 

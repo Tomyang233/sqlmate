@@ -1,6 +1,6 @@
 """标签一致性检查的单元测试。
 
-校验 `sqlmate.evaluation.label_check` 与 docs/evaluation.md 算子标签字典对齐：
+校验 `sqlmate.evaluation.dataset.label_check` 与 docs/evaluation.md 算子标签字典对齐：
 - 标签描述 gold SQL，与实际能力精确匹配（不多标、不漏标）；
 - date_trunc 覆盖 DATE_TRUNC / EXTRACT(<时间单位>) / TO_CHAR；
 - order_limit 须 ORDER BY 与 LIMIT 同时出现；
@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from sqlmate.evaluation.dataset import validate_raw_samples
-from sqlmate.evaluation.label_check import (
+from sqlmate.evaluation.dataset.dataset import validate_raw_samples
+from sqlmate.evaluation.dataset.label_check import (
     check_labels,
     infer_operators,
     infer_tables,

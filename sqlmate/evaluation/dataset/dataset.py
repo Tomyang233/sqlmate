@@ -22,9 +22,9 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
-from ..execution.sandbox import ALLOWED_TABLES, KNOWN_ERROR_CODES
+from ...execution.sandbox import ALLOWED_TABLES, KNOWN_ERROR_CODES
 from .label_check import check_labels
 
 CATEGORIES = ("clear", "ambiguous", "edge")
@@ -104,7 +104,7 @@ class EvalSample:
     notes: str = ""
 
 
-def _is_non_empty_str(value: Any) -> bool:
+def _is_non_empty_str(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 

@@ -19,9 +19,9 @@ from typing import Any, Callable
 import sqlglot
 from sqlglot import exp
 
-from ..execution.sandbox import SandboxResult
+from ...execution.sandbox import SandboxResult
 from .compare import compare_result_sets
-from .dataset import EvalSample
+from ..dataset.dataset import EvalSample
 
 # 主标签优先级：从上游结构根因到表面症状
 LABELS = (

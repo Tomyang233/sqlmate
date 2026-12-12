@@ -212,7 +212,7 @@ Edge 只放**执行错误陷阱**，不放高阶语义陷阱（语义陷阱归 C
 5. 填 `tables` / `operators`（目前手填；`id` / `difficulty` 已由草稿预填），人复核。
 6. 跑校验，不合格当场修：
    ```bash
-   uv run python -m sqlmate.evaluation.validate --file data/eval/gold.json
+   uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/gold.json
    ```
    校验项：gold 可执行、未截断、两次结果一致、ambiguous 候选有分歧。
 7. 全部补完后，跑切分脚本（seed=42）填 `split`，封存 test。

@@ -3,8 +3,8 @@ import os
 import psycopg
 import pytest
 
-from sqlmate.evaluation.dataset import EvalSample
-from sqlmate.evaluation.validate import check_sample
+from sqlmate.evaluation.dataset.dataset import EvalSample
+from sqlmate.evaluation.dataset.validate import check_sample
 from sqlmate.settings import get_settings
 
 DSN = os.getenv("SQLMATE_DSN") or get_settings().sqlmate_dsn

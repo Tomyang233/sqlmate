@@ -3,11 +3,25 @@ from pathlib import Path
 
 import pytest
 
+from sqlmate.agent.clarify_loop import (
+    ClarifyResult,
+    ClarifyTurn,
+    TERM_CLARIFIED,
+    TERM_DEGRADED,
+    TERM_NO_CLARIFY,
+)
 from sqlmate.agent.generate import Generation
 from sqlmate.evaluation import runner
 from sqlmate.evaluation.artifacts import RunRecorder as RealRunRecorder
-from sqlmate.evaluation.attribution import UNKNOWN_LABEL, Attribution
-from sqlmate.evaluation.dataset import EvalSample, SemanticNote
+from sqlmate.evaluation.adjudication.attribution import UNKNOWN_LABEL, Attribution
+from sqlmate.evaluation.dataset.dataset import Ambiguity, EvalSample, SemanticNote
+from sqlmate.evaluation.clarify.user_simulator import (
+    OUTCOME_MATCHED,
+    OUTCOME_UNMAPPED,
+    OUTCOME_WRONG_SLOT,
+    SimulatorAnswer,
+    UserSimulator,
+)
 from sqlmate.execution.sandbox import SandboxResult
 from sqlmate.settings import Settings
 
@@ -501,7 +515,7 @@ def _attempt_record(
 
 
 def test_build_attempt_uses_given_attempt_number():
-    attempt = runner._build_attempt(2, "SELECT 1", "SELECT 1", None, False, 0.1)
+    attempt = runner.build_attempt(2, "SELECT 1", "SELECT 1", None, False, 0.1)
 
     assert attempt["attempt"] == 2
 
@@ -781,6 +795,7 @@ def test_summarize_groups_by_scope():
             "execution_rate": 1.0,
             "ex": 0,
             "ex_rate": 0.0,
+            "noise_band_pp": 300.0,
         },
         "global": {
             "total": 1,
@@ -788,6 +803,7 @@ def test_summarize_groups_by_scope():
             "execution_rate": 1.0,
             "ex": 1,
             "ex_rate": 1.0,
+            "noise_band_pp": 300.0,
         },
     }
 
@@ -941,3 +957,878 @@ def test_evaluate_file_resume_requires_run_dir(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="run-dir"):
         runner.evaluate_file(path, split="dev", stage="m0", save=True, resume=True)
+
+
+def test_to_record_includes_ambiguity_slot():
+    sample = EvalSample(
+        id="ambiguous_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        category="ambiguous",
+        ambiguity=Ambiguity(
+            slot="sales_amount",
+            user_intent="销售额含不含运费",
+            candidate_sqls=("SELECT 1", "SELECT 2"),
+        ),
+    )
+
+    record = runner._to_record(
+        1, sample, runner.EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
+    )
+
+    assert record["sample"]["ambiguity_slot"] == "sales_amount"
+
+
+def test_item_from_record_roundtrips_ambiguity_slot():
+    sample = EvalSample(
+        id="ambiguous_001",
+        question="问题",
+        gold_sql="SELECT 1",
+        category="ambiguous",
+        ambiguity=Ambiguity(
+            slot="price_basis",
+            user_intent="x",
+            candidate_sqls=("SELECT 1", "SELECT 2"),
+        ),
+    )
+    item = runner.EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
+
+    record = runner._to_record(1, sample, item)
+    restored = runner.item_from_record(record)
+
+    assert restored.ambiguity_slot == "price_basis"
+
+
+def test_summarize_groups_by_ambiguity_with_na_bucket():
+    items = [
+        runner.EvalItem(
+            id="a", question="", gold_sql="", ambiguity_slot="sales_amount", ex=True
+        ),
+        runner.EvalItem(
+            id="b", question="", gold_sql="", ambiguity_slot="sales_amount", ex=False
+        ),
+        runner.EvalItem(
+            id="c", question="", gold_sql="", ambiguity_slot="price_basis", ex=True
+        ),
+        runner.EvalItem(id="d", question="", gold_sql="", ex=True),  # 无歧义 → n/a
+    ]
+
+    summary = runner.summarize(items)
+    by_amb = summary["by_ambiguity"]
+
+    assert by_amb["sales_amount"]["total"] == 2
+    assert by_amb["sales_amount"]["ex"] == 1
+    assert by_amb["price_basis"]["total"] == 1
+    assert by_amb["n/a"]["total"] == 1
+    # 每个切片块都带噪声带（n=2 → 150.0pp）
+    assert by_amb["sales_amount"]["noise_band_pp"] == 150.0
+
+
+def test_summarize_groups_by_table_count_and_operator():
+    items = [
+        runner.EvalItem(
+            id="a", question="", gold_sql="", tables=("orders",), operators=("count",), ex=True
+        ),
+        runner.EvalItem(
+            id="b",
+            question="",
+            gold_sql="",
+            tables=("orders", "customers"),
+            operators=("join",),
+            ex=False,
+        ),
+        runner.EvalItem(
+            id="c",
+            question="",
+            gold_sql="",
+            tables=("orders", "customers", "payments"),
+            operators=("sum", "join"),
+            ex=True,
+        ),
+        runner.EvalItem(id="d", question="", gold_sql="", ex=True),  # 无 tables/operators
+    ]
+
+    summary = runner.summarize(items)
+
+    by_tc = summary["by_table_count"]
+    assert by_tc["1"]["total"] == 1
+    assert by_tc["2"]["total"] == 1
+    assert by_tc["3"]["total"] == 1
+    assert by_tc["0"]["total"] == 1  # tables=() → 0 表
+
+    by_op = summary["by_operator"]
+    assert by_op["count"]["total"] == 1
+    assert by_op["join"]["total"] == 2  # b、c 都属 join（一条样本可落多个桶）
+    assert by_op["sum"]["total"] == 1
+    assert by_op["untagged"]["total"] == 1  # d 无 operators → 回退 untagged
+
+
+def test_evaluate_file_applies_fast_slice(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=tuple("dev" for _ in range(6)))
+
+    results = runner.evaluate_file(path, split="dev", save=True, fast=3)
+
+    assert len(results) == 3
+    kwargs = FakeRecorder.created_kwargs
+    assert kwargs["fast_size"] == 3
+    assert kwargs["fast_seed"] == 42
+    assert len(FakeRecorder.last.records) == 3
+
+
+def test_evaluate_file_default_fast_is_none(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "dev"))
+
+    runner.evaluate_file(path, split="dev", save=True)
+
+    assert FakeRecorder.created_kwargs["fast_size"] is None
+
+
+# ---------------------------------------------------------------------------
+# 行为保护测试（4.3.3 重构前的安全网）
+#   1. 旧单轮记录（无 clarify 块）仍可加载并正常汇总
+#   2. 续跑合并后的汇总 == 一次性汇总（item_from_record 不得改变任何汇总字段）
+#   3. 多轮回退往返后，终态字段全部来自 final_turn 对应的轮（而非最后一轮）
+# 任一失败都说明旧行为被破坏。
+# ---------------------------------------------------------------------------
+
+def _protect_attempt(
+    number: int,
+    *,
+    sql: str,
+    execution_ok: bool,
+    ex: bool,
+    error_code: str | None = None,
+    failure_type: str | None = None,
+    label: str | None = None,
+    latency_s: float = 0.1,
+) -> dict:
+    attribution = None
+    if failure_type and label:
+        attribution = {
+            "label": label,
+            "failure_type": failure_type,
+            "source": "rule",
+            "detail": "",
+            "evidence": {},
+        }
+    return {
+        "attempt": number,
+        "sql": sql,
+        "raw_output": sql,
+        "raw_truncated": False,
+        "execution_ok": execution_ok,
+        "error_code": error_code,
+        "error_message": None,
+        "result_hash": f"h{number}",
+        "row_count": 1,
+        "truncated": False,
+        "ex": ex,
+        "latency_s": latency_s,
+        "tokens": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        "attribution": attribution,
+    }
+
+
+def _protect_sample(item: "runner.EvalItem") -> EvalSample:
+    ambiguity = None
+    if item.ambiguity_slot:
+        ambiguity = Ambiguity(
+            slot=item.ambiguity_slot,
+            user_intent="x",
+            candidate_sqls=("SELECT 1", "SELECT 2"),
+        )
+    return EvalSample(
+        id=item.id,
+        question=item.question,
+        gold_sql=item.gold_sql,
+        category=item.category,
+        split=item.split,
+        ambiguity=ambiguity,
+    )
+
+
+def test_item_from_record_loads_old_format_without_clarify_block():
+    """M0/M1 时代记录没有 clarify 键，必须仍能加载并正常汇总。"""
+    attempt = _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)
+    old_record = {
+        "schema_version": 1,
+        "index": 1,
+        "sample": {
+            "id": "clear_001",
+            "question": "订单数",
+            "category": "clear",
+            "difficulty": "simple",
+            "split": "dev",
+            "scope": "global",
+            "tables": [],
+            "operators": [],
+            "ambiguity_slot": None,
+        },
+        "gold": {"sql": "SELECT 1", "result_hash": "h", "row_count": 1, "truncated": False},
+        "attempts": [attempt],
+        "first_attempt": attempt,
+        "final": {
+            "sql": "SELECT 1",
+            "ex": True,
+            "attempt_count": 1,
+            "error_code": None,
+            "failure_type": None,
+            "expected_error_hit": None,
+        },
+        "attribution": None,
+        # 刻意不含 "clarify" 键，模拟升级前的落盘格式
+    }
+    assert "clarify" not in old_record
+
+    restored = runner.item_from_record(old_record)
+
+    assert restored.final_turn == 1
+    assert restored.execution_ok is True
+    assert restored.ex is True
+    assert restored.attempts == [attempt]
+
+    summary = runner.summarize([restored])
+    assert summary["total"] == 1
+    assert summary["ex"] == 1
+    assert summary["execution_ok"] == 1
+    # 无 clarify 块的旧记录：EX@first == EX@final，澄清统计关闭
+    assert summary["ex_first"] == summary["ex_final"] == 1
+    assert summary["clarify"] == {"enabled": False}
+
+
+def test_summarize_reports_ex_first_final_and_clarify_stats():
+    """4.3.4：EX@first / EX@final、双向转移、轮数、outcome、终止原因与成本拆分。"""
+    detection = {
+        "divergent": True,
+        "tokens": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+        "latency_s": 0.5,
+    }
+    fixed = runner.EvalItem(
+        id="ambiguous_001",
+        question="q",
+        gold_sql="g",
+        category="ambiguous",
+        split="dev",
+        ambiguity_slot="sales_amount",
+        execution_ok=True,
+        ex=True,
+        latency_s=0.4,
+        final_turn=2,
+        max_turns=2,
+        asked_slot="sales_amount",
+        clarify_detection=detection,
+        oracle_outcome=OUTCOME_MATCHED,
+        terminated_reason=TERM_CLARIFIED,
+        attempts=[
+            _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=False),
+            _protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=True),
+        ],
+    )
+    regressed = runner.EvalItem(
+        id="ambiguous_002",
+        question="q",
+        gold_sql="g",
+        category="ambiguous",
+        split="dev",
+        ambiguity_slot="sales_amount",
+        execution_ok=True,
+        ex=False,
+        failure_type="semantic",
+        latency_s=0.4,
+        final_turn=2,
+        max_turns=2,
+        asked_slot="sales_amount",
+        clarify_detection=None,
+        oracle_outcome=OUTCOME_WRONG_SLOT,
+        terminated_reason=TERM_CLARIFIED,
+        attempts=[
+            _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True),
+            # 缺 latency / tokens 的轮次走默认分支，不得把成本算成非零
+            {
+                **_protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=False),
+                "latency_s": None,
+                "tokens": None,
+            },
+        ],
+    )
+    untouched = runner.EvalItem(
+        id="clear_003",
+        question="q",
+        gold_sql="g",
+        category="clear",
+        split="dev",
+        execution_ok=True,
+        ex=True,
+        final_turn=1,
+        max_turns=2,
+        clarify_detection={
+            "divergent": False,
+            "tokens": None,
+            "latency_s": None,
+        },
+        terminated_reason=TERM_NO_CLARIFY,
+        attempts=[_protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)],
+    )
+    degraded = runner.EvalItem(
+        id="ambiguous_004",
+        question="q",
+        gold_sql="g",
+        category="ambiguous",
+        split="dev",
+        ambiguity_slot="date_basis",
+        execution_ok=True,
+        ex=True,
+        final_turn=1,
+        max_turns=2,
+        clarify_detection=None,
+        oracle_outcome=OUTCOME_UNMAPPED,
+        terminated_reason=TERM_DEGRADED,
+        attempts=[_protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)],
+    )
+
+    summary = runner.summarize([fixed, regressed, untouched, degraded])
+
+    # 首轮基线 EX 与终态 EX 分开：fixed / regressed 各不影响净增
+    assert summary["ex_first"] == 3
+    assert summary["ex_final"] == summary["ex"] == 3
+    assert summary["ex_first_rate"] == summary["ex_final_rate"] == 0.75
+    assert summary["transitions"] == {
+        "both_pass": 2,
+        "fixed": 1,
+        "regressed": 1,
+        "both_fail": 0,
+        "net": 0,
+        "fixed_ids": ["ambiguous_001"],
+        "regressed_ids": ["ambiguous_002"],
+    }
+
+    clarify = summary["clarify"]
+    assert clarify["enabled"] is True
+    assert clarify["items"] == 4
+    assert clarify["detected"] == 2
+    assert clarify["divergent"] == 1
+    assert clarify["asked"] == 2
+    assert clarify["avg_turns_all"] == 1.5
+    assert clarify["avg_turns_asked"] == 2.0
+    assert clarify["oracle_outcomes"] == {
+        "matched": 1,
+        "unmapped_intent": 1,
+        "wrong_slot": 1,
+    }
+    assert clarify["terminated_reasons"] == {
+        "clarified": 2,
+        "degraded": 1,
+        "no_clarify": 1,
+    }
+    assert clarify["degraded"] == 1
+    # 成本拆分：检测 + 首轮 + 澄清轮 = 总计
+    assert clarify["tokens"]["detection"] == {
+        "input_tokens": 3,
+        "output_tokens": 1,
+        "total_tokens": 4,
+    }
+    assert clarify["tokens"]["first_turn"] == {
+        "input_tokens": 4,
+        "output_tokens": 4,
+        "total_tokens": 8,
+    }
+    assert clarify["tokens"]["clarify_turns"] == {
+        "input_tokens": 1,
+        "output_tokens": 1,
+        "total_tokens": 2,
+    }
+    assert clarify["tokens"]["total"] == {
+        "input_tokens": 8,
+        "output_tokens": 6,
+        "total_tokens": 14,
+    }
+    assert clarify["latency_s"] == {
+        "detection": 0.5,
+        "first_turn": 0.4,
+        "clarify_turns": 0.1,
+        "total": 1.0,
+    }
+
+
+def test_summarize_empty_returns_total_zero():
+    assert runner.summarize([]) == {"total": 0}
+
+
+def test_clarify_stats_defaults_without_asks_or_metrics():
+    """无追问 / 无降级 / 缺 latency 与 tokens 时走默认分支。"""
+    no_metrics = {
+        **_protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True),
+        "latency_s": None,
+        "tokens": None,
+    }
+    common = {
+        "question": "q",
+        "gold_sql": "g",
+        "category": "clear",
+        "split": "dev",
+        "execution_ok": True,
+        "ex": True,
+        "max_turns": 2,
+        "terminated_reason": TERM_NO_CLARIFY,
+    }
+    items = [
+        runner.EvalItem(id="a", asked_slot="sales_amount", attempts=[no_metrics], **common),
+        runner.EvalItem(id="b", asked_slot=None, attempts=[no_metrics], **common),
+        runner.EvalItem(id="c", asked_slot=None, attempts=[no_metrics], **common),
+    ]
+
+    stats = runner.summarize(items)["clarify"]
+
+    assert stats["asked"] == 1
+    assert stats["avg_turns_asked"] == 0.0
+    assert stats["degraded"] == 0
+    assert stats["latency_s"]["first_turn"] == 0.0
+    assert stats["tokens"]["first_turn"]["total_tokens"] == 0
+
+
+def test_resume_roundtrip_preserves_clarify_stats_and_fields():
+    """续跑还原完整 clarify 字段后，汇总与一次性运行完全一致。"""
+    item = runner.EvalItem(
+        id="ambiguous_001",
+        question="q",
+        gold_sql="g",
+        category="ambiguous",
+        split="dev",
+        ambiguity_slot="sales_amount",
+        execution_ok=True,
+        ex=True,
+        latency_s=0.2,
+        tokens={"input_tokens": 2, "output_tokens": 2, "total_tokens": 4},
+        final_turn=2,
+        max_turns=2,
+        asked_slot="sales_amount",
+        clarify_detection={
+            "divergent": True,
+            "tokens": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+            "latency_s": 0.5,
+        },
+        oracle_outcome=OUTCOME_MATCHED,
+        terminated_reason=TERM_CLARIFIED,
+        attempts=[
+            _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=False),
+            _protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=True),
+        ],
+    )
+    record = runner._to_record(1, _protect_sample(item), item)
+    restored = runner.item_from_record(record)
+
+    assert restored.clarify_detection == item.clarify_detection
+    assert restored.oracle_outcome == OUTCOME_MATCHED
+    assert restored.asked_slot == "sales_amount"
+    assert restored.terminated_reason == TERM_CLARIFIED
+    assert restored.max_turns == 2
+
+    fresh_summary = runner.summarize([item])
+    resumed_summary = runner.summarize([restored])
+    assert resumed_summary == fresh_summary
+    assert resumed_summary["clarify"]["enabled"] is True
+    assert resumed_summary["transitions"]["fixed"] == 1
+
+
+def test_resume_roundtrip_summary_matches_fresh_summary():
+    """续跑后汇总 == 一次性汇总：item_from_record 不得改变任何汇总字段。
+
+    续跑路径会把历史记录经 item_from_record 还原后再 summarize；这里直接验证
+    往返前后 summarize 输出完全一致（含执行率、失败分布、归因、按类别/难度分组、
+    token 与耗时）。
+    """
+    items = [
+        runner.EvalItem(
+            id="clear_001",
+            question="q1",
+            gold_sql="SELECT count(*) FROM orders",
+            category="clear",
+            split="dev",
+            execution_ok=True,
+            ex=True,
+            latency_s=0.1,
+            tokens={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            attempts=[
+                _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True, latency_s=0.1)
+            ],
+        ),
+        runner.EvalItem(
+            id="clear_002",
+            question="q2",
+            gold_sql="SELECT count(*) FROM orders",
+            category="clear",
+            split="dev",
+            execution_ok=False,
+            ex=False,
+            error_code="syntax_error",
+            failure_type="execution",
+            latency_s=0.2,
+            tokens={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            attribution=Attribution(
+                label="syntax_error", failure_type="execution", source="sandbox"
+            ),
+            attempts=[
+                _protect_attempt(
+                    1,
+                    sql="SELECT bad",
+                    execution_ok=False,
+                    ex=False,
+                    error_code="syntax_error",
+                    failure_type="execution",
+                    label="syntax_error",
+                    latency_s=0.2,
+                )
+            ],
+        ),
+        runner.EvalItem(
+            id="ambiguous_003",
+            question="q3",
+            gold_sql="SELECT count(*) FROM orders",
+            category="ambiguous",
+            split="dev",
+            ambiguity_slot="sales_amount",
+            execution_ok=True,
+            ex=False,
+            failure_type="semantic",
+            latency_s=0.3,
+            tokens={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+            attribution=Attribution(label="wrong_filter", failure_type="semantic"),
+            attempts=[
+                _protect_attempt(
+                    1,
+                    sql="SELECT 2",
+                    execution_ok=True,
+                    ex=False,
+                    failure_type="semantic",
+                    label="wrong_filter",
+                    latency_s=0.3,
+                )
+            ],
+        ),
+    ]
+
+    fresh_summary = runner.summarize(items)
+    resumed_summary = runner.summarize(
+        [
+            runner.item_from_record(runner._to_record(i, _protect_sample(it), it))
+            for i, it in enumerate(items, start=1)
+        ]
+    )
+
+    assert resumed_summary == fresh_summary
+
+
+def test_item_from_record_picks_final_turn_not_last_attempt():
+    """多轮回退（final_turn=1）往返后，终态字段必须来自第 1 轮，而非失败的最后一轮。
+
+    回归点：旧实现用 attempts[-1] 还原 execution_ok / latency_s / result_truncated，
+    导致回退场景 execution_ok 被误判为 False。
+    """
+    item = runner.EvalItem(
+        id="ambiguous_099",
+        question="q",
+        gold_sql="SELECT count(*) FROM orders",
+        category="ambiguous",
+        split="dev",
+        predicted_sql="SELECT good",  # 顶层终态取自回退的第 1 轮
+        execution_ok=True,
+        ex=False,
+        error_code=None,
+        failure_type="semantic",
+        final_turn=1,
+        latency_s=0.8,
+        tokens={"input_tokens": 2, "output_tokens": 2, "total_tokens": 4},
+        attempts=[
+            _protect_attempt(
+                1,
+                sql="SELECT good",
+                execution_ok=True,
+                ex=False,
+                failure_type="semantic",
+                label="wrong_filter",
+                latency_s=0.5,
+            ),
+            _protect_attempt(
+                2,
+                sql="SELECT bad",
+                execution_ok=False,
+                ex=False,
+                error_code="syntax_error",
+                failure_type="execution",
+                label="syntax_error",
+                latency_s=0.3,
+            ),
+        ],
+    )
+
+    record = runner._to_record(1, _protect_sample(item), item)
+    assert record["clarify"]["final_turn"] == 1
+
+    restored = runner.item_from_record(record)
+
+    # 终态字段全部来自第 1 轮（回退轮），不能被第 2 轮的失败污染
+    assert restored.final_turn == 1
+    assert restored.predicted_sql == "SELECT good"
+    assert restored.ex is False
+    assert restored.error_code is None
+    assert restored.failure_type == "semantic"
+    assert restored.execution_ok is True  # 关键：旧实现会取到第 2 轮的 False
+    assert restored.latency_s == 0.5  # 取采用轮的耗时，而非最后一轮
+
+    # 汇总层也不能把回退项误判为未执行
+    summary = runner.summarize([restored])
+    assert summary["execution_ok"] == 1
+    assert summary["ex"] == 0
+    assert summary["total"] == 1
+
+
+def test_item_from_record_supports_final_turn_greater_than_one():
+    """正向：final_turn=2 时取第 2 轮（澄清成功采用澄清轮），往返一致。"""
+    item = runner.EvalItem(
+        id="ambiguous_098",
+        question="q",
+        gold_sql="SELECT count(*) FROM orders",
+        category="ambiguous",
+        split="dev",
+        predicted_sql="SELECT clarified",
+        execution_ok=True,
+        ex=True,
+        final_turn=2,
+        latency_s=0.9,
+        tokens={"input_tokens": 2, "output_tokens": 2, "total_tokens": 4},
+        attempts=[
+            _protect_attempt(
+                1,
+                sql="SELECT first",
+                execution_ok=True,
+                ex=False,
+                failure_type="semantic",
+                label="wrong_filter",
+                latency_s=0.4,
+            ),
+            _protect_attempt(
+                2,
+                sql="SELECT clarified",
+                execution_ok=True,
+                ex=True,
+                latency_s=0.5,
+            ),
+        ],
+    )
+
+    restored = runner.item_from_record(runner._to_record(1, _protect_sample(item), item))
+
+    assert restored.final_turn == 2
+    assert restored.predicted_sql == "SELECT clarified"
+    assert restored.ex is True
+    assert restored.execution_ok is True
+    assert restored.latency_s == 0.5
+
+
+def test_item_from_record_clamps_invalid_final_turn():
+    """final_turn 越界时夹取到合法范围，不抛异常（防御脏数据）。"""
+    attempt = _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)
+    record = {
+        "sample": {"id": "x", "question": "q", "category": "clear"},
+        "gold": {"sql": "SELECT 1"},
+        "attempts": [attempt],
+        "final": {"sql": "SELECT 1", "ex": True},
+        "clarify": {"final_turn": 5},  # 只有 1 轮，应夹取为 1
+    }
+    restored = runner.item_from_record(record)
+    assert restored.final_turn == 1
+    assert restored.execution_ok is True
+
+
+# ---------------------------------------------------------------------------
+# 4.3.3 evaluate_file 澄清分支：分发到 evaluate_one_clarified 并落盘 clarify 块
+# ---------------------------------------------------------------------------
+
+def _fake_clarified_factory(captured: dict):
+    """替换 clarify_eval.evaluate_one_clarified，返回可控的 (item, result, sim)。"""
+
+    def fake(sample, gold_cache, *, sql_model, fast_model, business_semantics, max_turns):
+        captured["sample_ids"] = captured.get("sample_ids", []) + [sample.id]
+        captured["business_semantics"] = business_semantics
+        captured["max_turns"] = max_turns
+        captured["sql_model"] = sql_model
+        captured["fast_model"] = fast_model
+
+        item = runner.EvalItem(
+            id=sample.id,
+            question=sample.question,
+            gold_sql=sample.gold_sql,
+            category=sample.category,
+            split=sample.split,
+            predicted_sql="SELECT 2",
+            execution_ok=True,
+            ex=True,
+            final_turn=2,
+            latency_s=0.2,
+            attempts=[
+                _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=False,
+                                 failure_type="semantic", label="wrong_filter"),
+                _protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=True),
+            ],
+        )
+        tokens = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+        turns = (
+            ClarifyTurn(turn=1, asked_slot=None, options=(), answer=None,
+                        sql="SELECT 1", execution_ok=True, ex=False, error_code=None,
+                        latency_s=0.1, tokens=tokens),
+            ClarifyTurn(turn=2, asked_slot="sales_amount", options=(),
+                        answer="sales_amount__gte", sql="SELECT 2", execution_ok=True,
+                        ex=True, error_code=None, latency_s=0.1, tokens=tokens),
+        )
+        result = ClarifyResult(
+            question=sample.question,
+            turns=turns,
+            final_turn=2,
+            detection=None,
+            business_semantics=business_semantics,
+            max_turns=max_turns,
+            terminated_reason=TERM_CLARIFIED,
+        )
+        sim = UserSimulator(sample)
+        sim._last_answer = SimulatorAnswer(
+            option_id="sales_amount__gte", outcome=OUTCOME_MATCHED
+        )
+        return item, result, sim
+
+    return fake
+
+
+def test_evaluate_file_clarify_dispatches_and_records_clarify_block(
+    monkeypatch, tmp_path
+):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "dev"))
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        "sqlmate.evaluation.clarify.clarify_eval.evaluate_one_clarified",
+        _fake_clarified_factory(captured),
+    )
+
+    results = runner.evaluate_file(
+        path, split="dev", save=True, clarify=True,
+        max_turns=2, business_semantics=True,
+    )
+
+    # 分发正确：两题都走了澄清分支，fast 模型被单独创建
+    assert len(results) == 2
+    assert captured["sample_ids"] == ["clear_001", "clear_002"]
+    assert captured["max_turns"] == 2
+    assert captured["business_semantics"] is True
+    assert captured["fast_model"] is not captured["sql_model"]
+
+    # RunRecorder 收到澄清开关与轮次
+    assert FakeRecorder.created_kwargs["clarify"] is True
+    assert FakeRecorder.created_kwargs["max_turns"] == 2
+
+    # items.jsonl 记录的 clarify 块含 final_turn + 轨迹字段（由真实 clarify_block_meta 生成）
+    record = FakeRecorder.last.records[0]
+    clarify = record["clarify"]
+    assert clarify["final_turn"] == 2
+    assert clarify["oracle_outcome"] == OUTCOME_MATCHED
+    assert clarify["asked_slot"] == "sales_amount"
+    assert clarify["terminated_reason"] == TERM_CLARIFIED
+    assert clarify["max_turns"] == 2
+    assert clarify["detection"] is None
+    # 顶层终态来自 final_turn=2（attempts[1]）
+    assert record["final"]["sql"] == "SELECT 2"
+    assert record["final"]["ex"] is True
+
+
+def test_evaluate_file_without_clarify_keeps_single_round_path(monkeypatch, tmp_path):
+    """默认 clarify=False 时不导入 / 不调用澄清分支，保持 M0/M1 单轮行为。"""
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    called = {"clarified": 0}
+
+    def spy(*args, **kwargs):
+        called["clarified"] += 1
+        raise AssertionError("不应调用 evaluate_one_clarified")
+
+    monkeypatch.setattr(
+        "sqlmate.evaluation.clarify.clarify_eval.evaluate_one_clarified", spy
+    )
+
+    results = runner.evaluate_file(path, split="dev", save=True)
+
+    assert len(results) == 1
+    assert called["clarified"] == 0
+    # 单轮记录的 clarify 块只有 final_turn=1，无轨迹字段
+    clarify = FakeRecorder.last.records[0]["clarify"]
+    assert clarify == {"final_turn": 1}
+    assert FakeRecorder.created_kwargs["clarify"] is False
+
+
+def test_transition_summary_covers_all_four_outcomes():
+    items = [
+        runner.EvalItem(
+            id=name, question="q", gold_sql="SELECT 1", ex=final,
+            execution_ok=True,
+            attempts=[{"ex": first}, {"ex": final}], final_turn=2,
+        )
+        for name, first, final in [
+            ("stable_pass", True, True), ("repair", False, True),
+            ("regress", True, False), ("stable_fail", False, False),
+        ]
+    ]
+    summary = runner.summarize(items)
+    assert summary["transitions"] == {
+        "both_pass": 1, "fixed": 1, "regressed": 1, "both_fail": 1,
+        "net": 0, "fixed_ids": ["repair"], "regressed_ids": ["regress"],
+    }
+    assert summary["ex_first"] == summary["ex_final"] == 2
+    assert summary["ex_first_rate"] == summary["ex_final_rate"] == 0.5
+
+
+def test_summary_rates_keep_full_denominator_and_latency_precision():
+    items = [
+        runner.EvalItem(
+            id=str(index), question="q", gold_sql="SELECT 1",
+            ex=index == 0, execution_ok=index < 2,
+            error_code="llm_error: RuntimeError" if index == 2 else None,
+            latency_s=latency,
+        )
+        for index, latency in enumerate([0.12345, 0.23456, 0.34567])
+    ]
+    summary = runner.summarize(items)
+    assert summary["execution_rate"] == 0.6667
+    assert summary["ex_rate"] == summary["ex_first_rate"] == summary["ex_final_rate"] == 0.3333
+    assert summary["ex_rate_excluding_llm_errors"] == 0.5
+    assert summary["avg_latency_s"] == 0.235
+    assert summary["p50_latency_s"] == 0.235
+    assert summary["p95_latency_s"] == summary["max_latency_s"] == 0.346
+    assert summary["unknown_semantic"] == 0
+
+
+def test_legacy_record_without_attempts_keeps_safe_defaults():
+    restored = runner.item_from_record({
+        "sample": {"id": "legacy", "question": "q"},
+        "gold": {"sql": "SELECT 1"},
+        "attempts": [], "clarify": {"final_turn": 2},
+        "final": {"sql": "", "ex": False},
+    })
+    assert restored.final_turn == 1
+    assert restored.latency_s == 0.0
+    assert restored.gold_row_count == 0
+    assert restored.result_row_count == 0
+    assert restored.tokens is None
+    assert restored.execution_ok is False
+
+
+def test_llm_error_reference_rate_rounds_to_four_places():
+    items = [
+        runner.EvalItem(id=str(i), question="q", gold_sql="SELECT 1", ex=i == 0,
+                        error_code="llm_error: RuntimeError" if i == 3 else None)
+        for i in range(4)
+    ]
+    summary = runner.summarize(items)
+    assert summary["ex_rate"] == 0.25
+    assert summary["ex_rate_excluding_llm_errors"] == 0.3333

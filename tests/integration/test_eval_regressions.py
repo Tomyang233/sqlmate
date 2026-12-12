@@ -9,9 +9,9 @@ import os
 import psycopg
 import pytest
 
-from sqlmate.evaluation.attribution import attribute_semantic
-from sqlmate.evaluation.compare import compare_result_sets
-from sqlmate.evaluation.dataset import EvalSample, load_samples
+from sqlmate.evaluation.adjudication.attribution import attribute_semantic
+from sqlmate.evaluation.adjudication.compare import compare_result_sets
+from sqlmate.evaluation.dataset.dataset import EvalSample, load_samples
 from sqlmate.execution.sandbox import execute_sql
 from sqlmate.settings import PROJECT_ROOT, get_settings
 

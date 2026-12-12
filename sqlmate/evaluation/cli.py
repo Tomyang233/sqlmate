@@ -16,9 +16,11 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
+from ..agent.clarify_loop import MAX_TURNS
 from ..settings import get_settings
-from .dataset import SPLITS
+from .dataset.dataset import SPLITS
 from .runner import evaluate_file, summarize
 
 
@@ -53,6 +55,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="A1 口径组：将统一业务口径注入 user prompt；默认关闭以复现 M0 prompt",
     )
+    parser.add_argument(
+        "--clarify",
+        action="store_true",
+        help="M2 澄清编排（检测→追问→重生成）；默认关闭以保持 M0/M1 单轮行为。"
+        "M2 正式运行固定 --split dev --stage m2 --business-semantics --clarify",
+    )
+    parser.add_argument(
+        "--max-turns",
+        type=int,
+        default=MAX_TURNS,
+        help=f"澄清最大轮次（默认 {MAX_TURNS} = 一轮基线 + 最多一轮澄清）；仅 --clarify 时生效",
+    )
+    parser.add_argument(
+        "--fast",
+        type=int,
+        nargs="?",
+        const=40,
+        default=None,
+        help="两层评测第一层：在 N 条分层小切片上快跑判方向（默认 40，seed 固定可复现），"
+        "确认方向后再去掉它跑全量",
+    )
     parser.add_argument("--json", action="store_true", help="只输出 JSON 汇总")
     args = parser.parse_args(argv)
 
@@ -60,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--resume 需要配合 --run-dir 指定已有运行目录")
     if args.resume and args.no_save:
         parser.error("--resume 不能与 --no-save 同时使用")
+    if args.max_turns < 1:
+        parser.error("--max-turns 必须 >= 1")
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save
@@ -74,24 +99,64 @@ def main(argv: list[str] | None = None) -> int:
         run_dir=args.run_dir,
         resume=args.resume,
         business_semantics=args.business_semantics,
+        clarify=args.clarify,
+        max_turns=args.max_turns,
+        fast=args.fast,
         on_run_created=created.append,
     )
     summary = summarize(results)
 
-    if not args.json:
+    if args.json:
+        # stdout 只输出 JSON 便于管道；产物路径走 stderr，保持 stdout 纯净
+        for run_dir in created:
+            print(f"artifacts: {run_dir}", file=sys.stderr)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        # 切片优先：直接看哪张切片掉了，不逐条转储失败（结尾不再需要读 155 条）
         print()
-    for run_dir in created:
-        print(f"artifacts: {run_dir}", file=sys.stderr if args.json else sys.stdout)
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-
-    for result in results:
-        if not result.ex:
-            print(f"\n--- {result.id} 失败 ---")
-            print(f"question: {result.question}")
-            print(f"predicted: {result.predicted_sql}")
-            print(f"gold: {result.gold_sql}")
-            print(f"error: {result.error_code}")
+        for run_dir in created:
+            print(f"artifacts: {run_dir}")
+        _print_slice_summary(summary)
+        failed = sum(1 for result in results if not result.ex)
+        if failed:
+            where = (
+                f"{created[0]}/failures.md"
+                if created
+                else "重跑带保存查看 failures.md，或用 --json 取 summary"
+            )
+            print(f"失败 {failed} 条，详见 {where}；不在此逐条转储。")
     return 0
+
+
+def _print_slice_summary(summary: dict[str, Any]) -> None:
+    """非 JSON 模式：切片优先的紧凑汇总，单 run 只给噪声带阈值。"""
+    total = summary.get("total", 0)
+    ex_rate = summary.get("ex_rate")
+    ex_pct = f"{ex_rate * 100:.2f}%" if isinstance(ex_rate, (int, float)) else "—"
+    print(f"# 切片汇总（共 {total} 条，总体 EX {ex_pct}）")
+    print("> 信号判定需与基线配对比较：uv run python scripts/compare_runs.py；")
+    print("> 噪声带 = 3/n pp，落在带内判为噪声、不进归因会（见 docs/experiment_protocol.md）。")
+    print()
+
+    def render(title: str, blocks: dict[str, Any]) -> None:
+        if not blocks:
+            return
+        print(f"## {title}")
+        print("| 切片 | n | EX | 噪声带 |")
+        print("| --- | ---: | ---: | ---: |")
+        for key, block in blocks.items():
+            n = block.get("total", 0)
+            rate = block.get("ex_rate")
+            pct = f"{rate * 100:.2f}%" if isinstance(rate, (int, float)) else "—"
+            nb = block.get("noise_band_pp")
+            nb_text = f"{nb:.2f}pp" if isinstance(nb, (int, float)) else "—"
+            print(f"| {key} | {n} | {pct} | {nb_text} |")
+        print()
+
+    render("按难度", summary.get("by_difficulty") or {})
+    render("单表/多表", summary.get("by_table_count") or {})
+    render("按算子", summary.get("by_operator") or {})
+    render("按歧义槽位", summary.get("by_ambiguity") or {})
 
 
 if __name__ == "__main__":

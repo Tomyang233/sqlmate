@@ -17,6 +17,8 @@ import random
 from pathlib import Path
 from typing import Any, Iterable
 
+from sqlmate.evaluation.adjudication.noise import classify_signal, noise_band_pp, signal_label
+
 PROTECTED_CODE_KEYS = ("system_prompt_hash", "schema_hash")
 PROTECTED_MODEL_KEYS = ("name", "temperature", "seed", "enable_thinking")
 
@@ -78,6 +80,8 @@ def _validate_comparable(
     cand_dataset = cand_run.get("dataset") or {}
     if base_dataset.get("sha256") != cand_dataset.get("sha256"):
         raise ValueError("两次运行的数据集 sha256 不一致，不能配对比较")
+    if base_dataset.get("fast_slice") != cand_dataset.get("fast_slice"):
+        raise ValueError("两次运行的 fast 切片配置不一致，不能配对比较")
     base_code = base_run.get("code") or {}
     cand_code = cand_run.get("code") or {}
     for key in PROTECTED_CODE_KEYS:
@@ -145,7 +149,7 @@ def _overall_table(
 ) -> list[str]:
     base_ex = float(base_summary.get("ex_rate") or 0.0)
     cand_ex = float(cand_summary.get("ex_rate") or 0.0)
-    return [
+    lines = [
         "## 总体指标",
         "",
         "| 指标 | 基线 | 候选 | 变化 |",
@@ -154,14 +158,35 @@ def _overall_table(
         f"{cand_summary.get('ex')} / {cand_summary.get('total')} | "
         f"{cand_summary.get('ex', 0) - base_summary.get('ex', 0):+d} |",
         f"| EX 率 | {_pct(base_ex)} | {_pct(cand_ex)} | {_pp(cand_ex - base_ex)} |",
-        f"| 执行通过率 | {_pct(float(base_summary.get('execution_rate') or 0))} | "
-        f"{_pct(float(cand_summary.get('execution_rate') or 0))} | "
-        f"{_pp(float(cand_summary.get('execution_rate') or 0) - float(base_summary.get('execution_rate') or 0))} |",
-        f"| gold_error / llm_error | {base_summary.get('gold_errors')} / "
-        f"{base_summary.get('llm_errors')} | {cand_summary.get('gold_errors')} / "
-        f"{cand_summary.get('llm_errors')} | — |",
-        "",
     ]
+    # 4.3.4 起 summary 带 EX@first / EX@final；旧 run 无这些键时整行省略
+    if "ex_first" in base_summary or "ex_first" in cand_summary:
+        base_first = float(base_summary.get("ex_first_rate") or 0.0)
+        cand_first = float(cand_summary.get("ex_first_rate") or 0.0)
+        lines.append(
+            f"| EX@first | {base_summary.get('ex_first', '—')} / {base_summary.get('total')} | "
+            f"{cand_summary.get('ex_first', '—')} / {cand_summary.get('total')} | — |"
+        )
+        lines.append(
+            f"| EX@final | {base_summary.get('ex_final', '—')} / {base_summary.get('total')} | "
+            f"{cand_summary.get('ex_final', '—')} / {cand_summary.get('total')} | — |"
+        )
+        lines.append(
+            f"| EX@first 率 | {_pct(base_first)} | {_pct(cand_first)} | "
+            f"{_pp(cand_first - base_first)} |"
+        )
+    lines.extend(
+        [
+            f"| 执行通过率 | {_pct(float(base_summary.get('execution_rate') or 0))} | "
+            f"{_pct(float(cand_summary.get('execution_rate') or 0))} | "
+            f"{_pp(float(cand_summary.get('execution_rate') or 0) - float(base_summary.get('execution_rate') or 0))} |",
+            f"| gold_error / llm_error | {base_summary.get('gold_errors')} / "
+            f"{base_summary.get('llm_errors')} | {cand_summary.get('gold_errors')} / "
+            f"{cand_summary.get('llm_errors')} | — |",
+            "",
+        ]
+    )
+    return lines
 
 
 def _transition_table(
@@ -244,6 +269,19 @@ def _label_changes(
     return lines
 
 
+def _slice_keys(record: dict[str, Any], field: str) -> list[str]:
+    """一条样本在某切片维度上归属的 key 列表（operator 一条样本可属多个桶）。"""
+    sample = _sample_meta(record)
+    if field == "table_count":
+        return [str(len(sample.get("tables") or []))]
+    if field == "operator":
+        operators = sample.get("operators") or []
+        return list(operators) if operators else ["untagged"]
+    if field == "ambiguity_slot":
+        return [sample.get("ambiguity_slot") or "n/a"]
+    return [str(sample.get(field) or "unassigned")]
+
+
 def _slice_table(
     ids: list[str],
     base_records: dict[str, dict[str, Any]],
@@ -252,26 +290,26 @@ def _slice_table(
 ) -> list[str]:
     groups: dict[str, list[str]] = {}
     for sample_id in ids:
-        sample = _sample_meta(base_records[sample_id])
-        if field == "table_count":
-            key = str(len(sample.get("tables") or []))
-        else:
-            key = str(sample.get(field) or "unassigned")
-        groups.setdefault(key, []).append(sample_id)
+        for key in _slice_keys(base_records[sample_id], field):
+            groups.setdefault(key, []).append(sample_id)
 
     lines = [
         f"### 按 {field}",
         "",
-        "| 层级 | 样本数 | 基线 EX | 候选 EX | 变化 |",
-        "| --- | ---: | ---: | ---: | ---: |",
+        "| 切片 | 样本数 | 基线 EX | 候选 EX | 变化 | 噪声带 | 判定 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for key in sorted(groups):
         group_ids = groups[key]
-        base_rate = sum(_ex(base_records[i]) for i in group_ids) / len(group_ids)
-        cand_rate = sum(_ex(cand_records[i]) for i in group_ids) / len(group_ids)
+        n = len(group_ids)
+        base_rate = sum(_ex(base_records[i]) for i in group_ids) / n
+        cand_rate = sum(_ex(cand_records[i]) for i in group_ids) / n
+        delta_pp = (cand_rate - base_rate) * 100
+        nb = noise_band_pp(n)
+        verdict = signal_label(classify_signal(delta_pp, n))
         lines.append(
-            f"| {key} | {len(group_ids)} | {_pct(base_rate)} | "
-            f"{_pct(cand_rate)} | {_pp(cand_rate - base_rate)} |"
+            f"| {key} | {n} | {_pct(base_rate)} | {_pct(cand_rate)} | "
+            f"{_pp(cand_rate - base_rate)} | {nb:.2f}pp | {verdict} |"
         )
     lines.append("")
     return lines
@@ -345,8 +383,17 @@ def build_comparison(
         "",
     ]
     lines.extend(_overall_table(base_summary, cand_summary))
+    n_total = len(ids)
+    net_pp = counts["net"] / n_total if n_total else 0.0
+    nb_total = noise_band_pp(n_total)
+    verdict_total = signal_label(classify_signal(net_pp * 100, n_total))
     lines.extend(
         [
+            f"> 净增 {counts['net']:+d} 条 = **{_pp(net_pp)}**；配对噪声带 ≈ "
+            f"{nb_total:.2f}pp（n={n_total}）；总体判定：**{verdict_total}**。",
+            "> 落在噪声带内的变化不进归因会；只有判为「信号」的切片才是该看的掉点"
+            "（方法见 docs/experiment_protocol.md）。",
+            "",
             f"> 成对 bootstrap 使用 seed={seed}、重采样 {resamples} 次。",
             "",
         ]
@@ -357,8 +404,15 @@ def build_comparison(
     lines.extend(_change_list("失败 → 正确", fixed, "基线归因"))
     lines.extend(_change_list("正确 → 失败", regressed, "候选归因"))
     lines.extend(_label_changes(base_records, cand_records))
-    lines.extend(["## 分层切片", ""])
-    for field in ("category", "scope", "difficulty", "table_count"):
+    lines.extend(["## 分层切片（哪张切片掉了）", ""])
+    for field in (
+        "category",
+        "scope",
+        "difficulty",
+        "table_count",
+        "operator",
+        "ambiguity_slot",
+    ):
         lines.extend(_slice_table(ids, base_records, cand_records, field))
     lines.extend(_cost_table(base_summary, cand_summary))
     lines.extend(
