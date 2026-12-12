@@ -8,7 +8,8 @@ from sqlmate.evaluation.dataset.dataset import (
     parse_sample,
     validate_raw_samples,
 )
-from sqlmate.evaluation.runner import EvalItem, summarize
+from sqlmate.evaluation.results import EvalItem
+from sqlmate.evaluation.summary import summarize
 
 SMOKE_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "smoke.json"
 GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"

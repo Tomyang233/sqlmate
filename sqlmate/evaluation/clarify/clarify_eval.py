@@ -38,7 +38,8 @@ from .clarify_oracle import (
 )
 from ..adjudication.compare import compare_result_sets
 from ..dataset.dataset import EvalSample
-from ..runner import EvalItem, build_attempt
+from ..results import EvalItem
+from ..records import build_attempt
 from .user_simulator import USER_SIMULATOR_VERSION, UserSimulator
 
 CLARIFY_EVAL_VERSION = "v1"
