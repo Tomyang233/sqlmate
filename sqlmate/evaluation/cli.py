@@ -21,7 +21,8 @@ from typing import Any
 from ..agent.clarify_loop import MAX_TURNS
 from ..settings import get_settings
 from .dataset.dataset import SPLITS
-from .runner import evaluate_file, summarize
+from .runner import evaluate_file
+from .summary import summarize
 
 
 def main(argv: list[str] | None = None) -> int:

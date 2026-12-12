@@ -1,7 +1,8 @@
 """sqlmate 核心包。"""
 
 from .evaluation.adjudication.compare import CompareResult, compare_result_sets
-from .evaluation.runner import EvalItem, evaluate_file
+from .evaluation.results import EvalItem
+from .evaluation.runner import evaluate_file
 from .execution.sandbox import SandboxResult, execute_sql
 
 __all__ = [

@@ -11,7 +11,9 @@ from sqlmate.agent.clarify_loop import (
     TERM_NO_CLARIFY,
 )
 from sqlmate.agent.generate import Generation
-from sqlmate.evaluation import runner
+from sqlmate.evaluation import records, runner, single_case
+from sqlmate.evaluation.results import EvalItem
+from sqlmate.evaluation.summary import summarize
 from sqlmate.evaluation.artifacts import RunRecorder as RealRunRecorder
 from sqlmate.evaluation.adjudication.attribution import UNKNOWN_LABEL, Attribution
 from sqlmate.evaluation.dataset.dataset import Ambiguity, EvalSample, SemanticNote
@@ -64,7 +66,7 @@ def _patch_pipeline(monkeypatch) -> None:
     )
     monkeypatch.setattr(runner, "create_chat_model", lambda **_: object())
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT 1",
@@ -74,7 +76,7 @@ def _patch_pipeline(monkeypatch) -> None:
         ),
     )
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
     )
@@ -140,7 +142,7 @@ def test_evaluate_file_forwards_business_semantics(monkeypatch, tmp_path):
         flags.append(business_semantics)
         return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
 
-    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(single_case, "generate_sql", fake_generate)
     path = _write_dataset(tmp_path, splits=("dev", "dev"))
 
     runner.evaluate_file(
@@ -212,9 +214,9 @@ def test_evaluate_one_forwards_customer_identity(monkeypatch):
         identities.append(customer_unique_id)
         return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
 
-    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(single_case, "generate_sql", fake_generate)
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
     )
@@ -227,8 +229,8 @@ def test_evaluate_one_forwards_customer_identity(monkeypatch):
         scope="customer",
         customer_unique_id="abc123",
     )
-    runner.evaluate_one(customer_sample, {}, model=object())
-    runner.evaluate_one(_sample(), {}, model=object())
+    single_case.evaluate_one(customer_sample, {}, model=object())
+    single_case.evaluate_one(_sample(), {}, model=object())
 
     assert identities == ["abc123", None]
 
@@ -242,22 +244,22 @@ def test_evaluate_one_forwards_business_semantics(monkeypatch):
         flags.append(business_semantics)
         return Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01)
 
-    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(single_case, "generate_sql", fake_generate)
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
     )
 
-    runner.evaluate_one(_sample(), {}, model=object(), business_semantics=True)
-    runner.evaluate_one(_sample(), {}, model=object())
+    single_case.evaluate_one(_sample(), {}, model=object(), business_semantics=True)
+    single_case.evaluate_one(_sample(), {}, model=object())
 
     assert flags == [True, False]
 
 
 def test_evaluate_one_attributes_semantic_failure(monkeypatch):
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM customers", raw="SELECT count(*) FROM customers", latency_s=0.01
@@ -268,10 +270,10 @@ def test_evaluate_one_attributes_semantic_failure(monkeypatch):
         rows = [(2,)] if "customers" in sql.lower() else [(1,)]
         return SandboxResult(ok=True, columns=["n"], rows=rows, row_count=1)
 
-    monkeypatch.setattr(runner, "execute_sql", fake_execute)
+    monkeypatch.setattr(single_case, "execute_sql", fake_execute)
 
     sample = _sample()
-    result = runner.evaluate_one(sample, {}, model=object())
+    result = single_case.evaluate_one(sample, {}, model=object())
 
     assert result.failure_type == "semantic"
     assert result.attribution is not None
@@ -279,7 +281,7 @@ def test_evaluate_one_attributes_semantic_failure(monkeypatch):
     assert result.attempts[0]["attribution"]["label"] == "wrong_table"
     assert result.attempts[0]["attribution"]["failure_type"] == "semantic"
 
-    record = runner._to_record(1, sample, result)
+    record = records._to_record(1, sample, result)
     assert result.attempts[0]["attempt"] == 1
     assert record["first_attempt"] == result.attempts[0]
     assert record["attribution"] == result.attempts[0]["attribution"]
@@ -290,21 +292,21 @@ def test_evaluate_one_attributes_semantic_failure(monkeypatch):
 
 def test_evaluate_one_attributes_execution_error(monkeypatch):
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT nope FROM orders", raw="SELECT nope FROM orders", latency_s=0.01
         ),
     )
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(
             ok=False, error_code="column_not_found", error_message='column "nope" does not exist'
         ),
     )
 
-    result = runner.evaluate_one(_sample(), {}, model=object())
+    result = single_case.evaluate_one(_sample(), {}, model=object())
 
     assert result.failure_type == "execution"
     assert result.execution_ok is False
@@ -319,7 +321,7 @@ def test_evaluate_one_attributes_execution_error(monkeypatch):
 
 def test_evaluate_one_attributes_gold_error(monkeypatch):
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
@@ -333,9 +335,9 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
             )
         return SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1)
 
-    monkeypatch.setattr(runner, "execute_sql", fake_execute)
+    monkeypatch.setattr(single_case, "execute_sql", fake_execute)
 
-    result = runner.evaluate_one(
+    result = single_case.evaluate_one(
         _sample("SELECT count(*) FROM customers"), {}, model=object()
     )
 
@@ -355,12 +357,17 @@ def test_evaluate_one_records_generation_error_attempt(monkeypatch):
     ) -> Generation:
         raise RuntimeError("gateway down")
 
-    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(single_case, "generate_sql", fake_generate)
 
     sample = _sample()
-    result = runner.evaluate_one(sample, {}, model=object())
+    result = single_case.evaluate_one(sample, {}, model=object())
 
     assert result.failure_type == "generation"
+    assert result.execution_ok is False
+    assert result.raw_output == ""
+    assert result.raw_truncated is False
+    assert summarize([result])["execution_ok"] == 0
+    assert summarize([result])["ambiguous_intent_hits"] == 0
     assert len(result.attempts) == 1
     attempt = result.attempts[0]
     assert attempt["attempt"] == 1
@@ -369,26 +376,26 @@ def test_evaluate_one_records_generation_error_attempt(monkeypatch):
     assert attempt["ex"] is False
     assert attempt["attribution"]["failure_type"] == "generation"
 
-    record = runner._to_record(1, sample, result)
+    record = records._to_record(1, sample, result)
     assert record["final"]["attempt_count"] == 1
     assert record["first_attempt"] == attempt
 
 
 def test_evaluate_one_exact_match_has_no_attribution(monkeypatch):
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT count(*) FROM orders", raw="SELECT count(*) FROM orders", latency_s=0.01
         ),
     )
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
     )
 
-    result = runner.evaluate_one(_sample(), {}, model=object())
+    result = single_case.evaluate_one(_sample(), {}, model=object())
 
     assert result.ex is True
     assert result.failure_type is None
@@ -398,21 +405,21 @@ def test_evaluate_one_exact_match_has_no_attribution(monkeypatch):
 
 
 def test_evaluate_one_keeps_raw_output_at_truncation_boundary(monkeypatch):
-    raw = "x" * runner.MAX_RAW_CHARS
+    raw = "x" * records.MAX_RAW_CHARS
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(
             sql="SELECT 1", raw=raw, latency_s=0.01
         ),
     )
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
     )
 
-    result = runner.evaluate_one(_sample(), {}, model=object())
+    result = single_case.evaluate_one(_sample(), {}, model=object())
 
     assert result.raw_truncated is False
 
@@ -441,11 +448,11 @@ def test_cached_execute_reuses_cached_result(monkeypatch):
         calls.append(sql)
         return cached
 
-    monkeypatch.setattr(runner, "execute_sql", fake_execute)
+    monkeypatch.setattr(single_case, "execute_sql", fake_execute)
     cache: dict[str, SandboxResult] = {}
 
-    first = runner._cached_execute(cache, "SELECT 1")
-    second = runner._cached_execute(cache, "SELECT 1")
+    first = single_case._cached_execute(cache, "SELECT 1")
+    second = single_case._cached_execute(cache, "SELECT 1")
 
     assert first is cached
     assert second is cached
@@ -453,8 +460,8 @@ def test_cached_execute_reuses_cached_result(monkeypatch):
     assert cache == {"SELECT 1": cached}
 
 
-def _item(failure_type: str | None = None, label: str | None = None) -> runner.EvalItem:
-    return runner.EvalItem(
+def _item(failure_type: str | None = None, label: str | None = None) -> EvalItem:
+    return EvalItem(
         id="case",
         question="问题",
         gold_sql="SELECT 1",
@@ -472,7 +479,7 @@ def test_summarize_aggregates_failure_types_and_attribution():
         _item("semantic", UNKNOWN_LABEL),
     ]
 
-    summary = runner.summarize(results)
+    summary = summarize(results)
 
     assert summary["failure_types"] == {"execution": 1, "semantic": 3}
     assert summary["final_failure_types"] == {"execution": 1, "semantic": 3}
@@ -515,13 +522,13 @@ def _attempt_record(
 
 
 def test_build_attempt_uses_given_attempt_number():
-    attempt = runner.build_attempt(2, "SELECT 1", "SELECT 1", None, False, 0.1)
+    attempt = records.build_attempt(2, "SELECT 1", "SELECT 1", None, False, 0.1)
 
     assert attempt["attempt"] == 2
 
 
 def test_to_record_attribution_comes_from_first_attempt():
-    result = runner.EvalItem(
+    result = EvalItem(
         id="case",
         question="问题",
         gold_sql="SELECT 1",
@@ -531,14 +538,14 @@ def test_to_record_attribution_comes_from_first_attempt():
         ],
     )
 
-    record = runner._to_record(1, _sample(), result)
+    record = records._to_record(1, _sample(), result)
 
     assert record["attribution"]["label"] == "wrong_filter"
     assert record["first_attempt"] == result.attempts[0]
 
 
 def test_to_record_counts_all_attempts():
-    result = runner.EvalItem(
+    result = EvalItem(
         id="case",
         question="问题",
         gold_sql="SELECT 1",
@@ -548,7 +555,7 @@ def test_to_record_counts_all_attempts():
         ],
     )
 
-    record = runner._to_record(1, _sample(), result)
+    record = records._to_record(1, _sample(), result)
 
     assert record["final"]["attempt_count"] == 2
     assert [attempt["attempt"] for attempt in record["attempts"]] == [1, 2]
@@ -563,10 +570,10 @@ def test_to_record_includes_gold_semantics():
         notes="易错点",
     )
 
-    record = runner._to_record(
+    record = records._to_record(
         1,
         sample,
-        runner.EvalItem(id="clear_001", question="问题", gold_sql="SELECT 1"),
+        EvalItem(id="clear_001", question="问题", gold_sql="SELECT 1"),
     )
 
     assert record["sample"]["semantics"] == [
@@ -584,10 +591,10 @@ def test_to_record_includes_scope():
         customer_unique_id="abc123",
     )
 
-    record = runner._to_record(
+    record = records._to_record(
         1,
         sample,
-        runner.EvalItem(id="clear_001", question="问题", gold_sql="SELECT 1"),
+        EvalItem(id="clear_001", question="问题", gold_sql="SELECT 1"),
     )
 
     assert record["sample"]["scope"] == "customer"
@@ -596,12 +603,12 @@ def test_to_record_includes_scope():
 
 def test_evaluate_one_copies_expected_error(monkeypatch):
     monkeypatch.setattr(
-        runner,
+        single_case,
         "generate_sql",
         lambda question, model, customer_unique_id=None, business_semantics=False: Generation(sql="SELECT 1", raw="SELECT 1", latency_s=0.01),
     )
     monkeypatch.setattr(
-        runner,
+        single_case,
         "execute_sql",
         lambda sql: SandboxResult(
             ok=False, error_code="column_not_found", error_message="missing"
@@ -615,7 +622,7 @@ def test_evaluate_one_copies_expected_error(monkeypatch):
         expected_error="column_not_found",
     )
 
-    result = runner.evaluate_one(sample, {}, model=object())
+    result = single_case.evaluate_one(sample, {}, model=object())
 
     assert result.expected_error == "column_not_found"
     assert result.error_code == "column_not_found"
@@ -629,32 +636,32 @@ def test_to_record_includes_expected_error_hit():
         category="edge",
         expected_error="column_not_found",
     )
-    result = runner.EvalItem(
+    result = EvalItem(
         id="edge_001",
         question="问题",
         gold_sql="SELECT 1",
         error_code="column_not_found",
     )
 
-    record = runner._to_record(1, sample, result)
+    record = records._to_record(1, sample, result)
     assert record["sample"]["expected_error"] == "column_not_found"
     assert record["final"]["expected_error_hit"] is True
 
     result.error_code = "syntax_error"
-    record = runner._to_record(1, sample, result)
+    record = records._to_record(1, sample, result)
     assert record["final"]["expected_error_hit"] is False
 
     clear_sample = _sample()
-    clear_result = runner.EvalItem(
+    clear_result = EvalItem(
         id="clear_001", question="问题", gold_sql="SELECT 1", error_code="syntax_error"
     )
-    record = runner._to_record(1, clear_sample, clear_result)
+    record = records._to_record(1, clear_sample, clear_result)
     assert record["sample"]["expected_error"] is None
     assert record["final"]["expected_error_hit"] is None
 
 
 def test_summarize_reports_expected_error_and_attribution_slices():
-    hit = runner.EvalItem(
+    hit = EvalItem(
         id="edge_1",
         question="问题",
         gold_sql="SELECT 1",
@@ -673,7 +680,7 @@ def test_summarize_reports_expected_error_and_attribution_slices():
             )
         ],
     )
-    miss = runner.EvalItem(
+    miss = EvalItem(
         id="edge_2",
         question="问题",
         gold_sql="SELECT 1",
@@ -692,7 +699,7 @@ def test_summarize_reports_expected_error_and_attribution_slices():
             )
         ],
     )
-    semantic = runner.EvalItem(
+    semantic = EvalItem(
         id="clear_1",
         question="问题",
         gold_sql="SELECT 1",
@@ -703,7 +710,7 @@ def test_summarize_reports_expected_error_and_attribution_slices():
         ],
     )
 
-    summary = runner.summarize([hit, miss, semantic])
+    summary = summarize([hit, miss, semantic])
 
     assert summary["expected_error"] == {
         "total": 2,
@@ -726,7 +733,7 @@ def test_summarize_reports_expected_error_and_attribution_slices():
 
 
 def test_summarize_keeps_first_attempt_after_final_state_changes():
-    recovered = runner.EvalItem(
+    recovered = EvalItem(
         id="recovered",
         question="问题",
         gold_sql="SELECT 1",
@@ -737,7 +744,7 @@ def test_summarize_keeps_first_attempt_after_final_state_changes():
             _attempt_record(2, ex=True),
         ],
     )
-    still_failing = runner.EvalItem(
+    still_failing = EvalItem(
         id="still_failing",
         question="问题",
         gold_sql="SELECT 1",
@@ -758,7 +765,7 @@ def test_summarize_keeps_first_attempt_after_final_state_changes():
         ],
     )
 
-    summary = runner.summarize([recovered, still_failing])
+    summary = summarize([recovered, still_failing])
 
     assert summary["ex"] == 1
     assert summary["ex_rate"] == 0.5
@@ -770,14 +777,14 @@ def test_summarize_keeps_first_attempt_after_final_state_changes():
 
 
 def test_summarize_groups_by_scope():
-    global_item = runner.EvalItem(
+    global_item = EvalItem(
         id="global_1",
         question="问题",
         gold_sql="SELECT 1",
         execution_ok=True,
         ex=True,
     )
-    customer_item = runner.EvalItem(
+    customer_item = EvalItem(
         id="customer_1",
         question="问题",
         gold_sql="SELECT 1",
@@ -786,7 +793,7 @@ def test_summarize_groups_by_scope():
         ex=False,
     )
 
-    summary = runner.summarize([global_item, customer_item])
+    summary = summarize([global_item, customer_item])
 
     assert summary["by_scope"] == {
         "customer": {
@@ -809,7 +816,7 @@ def test_summarize_groups_by_scope():
 
 
 def test_summarize_counts_ambiguous_intent():
-    item = runner.EvalItem(
+    item = EvalItem(
         id="ambiguous_001",
         question="问题",
         gold_sql="SELECT 1",
@@ -821,27 +828,27 @@ def test_summarize_counts_ambiguous_intent():
         ],
     )
 
-    summary = runner.summarize([item])
+    summary = summarize([item])
 
     assert summary["ambiguous_intent_hits"] == 1
     assert summary["semantic_errors"] == {"ambiguous_intent": 1}
 
 
 def test_summarize_reports_ex_rate_excluding_llm_errors():
-    ok = runner.EvalItem(
+    ok = EvalItem(
         id="ok", question="问题", gold_sql="SELECT 1", execution_ok=True, ex=True
     )
-    failed = runner.EvalItem(
+    failed = EvalItem(
         id="fail", question="问题", gold_sql="SELECT 1", execution_ok=True
     )
-    llm = runner.EvalItem(
+    llm = EvalItem(
         id="llm",
         question="问题",
         gold_sql="SELECT 1",
         error_code="llm_error: TimeoutError",
     )
 
-    summary = runner.summarize([ok, failed, llm])
+    summary = summarize([ok, failed, llm])
 
     assert summary["llm_errors"] == 1
     assert summary["ex_rate"] == 0.3333
@@ -858,7 +865,7 @@ def test_item_from_record_roundtrip():
         split="dev",
         scope="customer",
     )
-    item = runner.EvalItem(
+    item = EvalItem(
         id="clear_001",
         question="问题",
         gold_sql="SELECT 1",
@@ -874,8 +881,8 @@ def test_item_from_record_roundtrip():
         ],
     )
 
-    record = runner._to_record(1, sample, item)
-    restored = runner.item_from_record(record)
+    record = records._to_record(1, sample, item)
+    restored = records.item_from_record(record)
 
     assert restored.scope == "customer"
     assert restored.category == "clear"
@@ -884,7 +891,7 @@ def test_item_from_record_roundtrip():
     assert restored.ex is False
     assert restored.attribution is not None
     assert restored.attribution.label == "wrong_filter"
-    assert runner.summarize([restored])["semantic_errors"] == {"wrong_filter": 1}
+    assert summarize([restored])["semantic_errors"] == {"wrong_filter": 1}
 
 
 def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
@@ -896,7 +903,7 @@ def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
 
     _patch_pipeline(monkeypatch)
     monkeypatch.setattr(runner, "RunRecorder", RealRunRecorder)
-    monkeypatch.setattr(runner, "generate_sql", fake_generate)
+    monkeypatch.setattr(single_case, "generate_sql", fake_generate)
     path = _write_dataset(tmp_path, splits=("dev", "dev"))
     run_dir = tmp_path / "run"
 
@@ -972,8 +979,8 @@ def test_to_record_includes_ambiguity_slot():
         ),
     )
 
-    record = runner._to_record(
-        1, sample, runner.EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
+    record = records._to_record(
+        1, sample, EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
     )
 
     assert record["sample"]["ambiguity_slot"] == "sales_amount"
@@ -991,29 +998,29 @@ def test_item_from_record_roundtrips_ambiguity_slot():
             candidate_sqls=("SELECT 1", "SELECT 2"),
         ),
     )
-    item = runner.EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
+    item = EvalItem(id="ambiguous_001", question="问题", gold_sql="SELECT 1")
 
-    record = runner._to_record(1, sample, item)
-    restored = runner.item_from_record(record)
+    record = records._to_record(1, sample, item)
+    restored = records.item_from_record(record)
 
     assert restored.ambiguity_slot == "price_basis"
 
 
 def test_summarize_groups_by_ambiguity_with_na_bucket():
     items = [
-        runner.EvalItem(
+        EvalItem(
             id="a", question="", gold_sql="", ambiguity_slot="sales_amount", ex=True
         ),
-        runner.EvalItem(
+        EvalItem(
             id="b", question="", gold_sql="", ambiguity_slot="sales_amount", ex=False
         ),
-        runner.EvalItem(
+        EvalItem(
             id="c", question="", gold_sql="", ambiguity_slot="price_basis", ex=True
         ),
-        runner.EvalItem(id="d", question="", gold_sql="", ex=True),  # 无歧义 → n/a
+        EvalItem(id="d", question="", gold_sql="", ex=True),  # 无歧义 → n/a
     ]
 
-    summary = runner.summarize(items)
+    summary = summarize(items)
     by_amb = summary["by_ambiguity"]
 
     assert by_amb["sales_amount"]["total"] == 2
@@ -1026,10 +1033,10 @@ def test_summarize_groups_by_ambiguity_with_na_bucket():
 
 def test_summarize_groups_by_table_count_and_operator():
     items = [
-        runner.EvalItem(
+        EvalItem(
             id="a", question="", gold_sql="", tables=("orders",), operators=("count",), ex=True
         ),
-        runner.EvalItem(
+        EvalItem(
             id="b",
             question="",
             gold_sql="",
@@ -1037,7 +1044,7 @@ def test_summarize_groups_by_table_count_and_operator():
             operators=("join",),
             ex=False,
         ),
-        runner.EvalItem(
+        EvalItem(
             id="c",
             question="",
             gold_sql="",
@@ -1045,10 +1052,10 @@ def test_summarize_groups_by_table_count_and_operator():
             operators=("sum", "join"),
             ex=True,
         ),
-        runner.EvalItem(id="d", question="", gold_sql="", ex=True),  # 无 tables/operators
+        EvalItem(id="d", question="", gold_sql="", ex=True),  # 无 tables/operators
     ]
 
-    summary = runner.summarize(items)
+    summary = summarize(items)
 
     by_tc = summary["by_table_count"]
     assert by_tc["1"]["total"] == 1
@@ -1131,7 +1138,7 @@ def _protect_attempt(
     }
 
 
-def _protect_sample(item: "runner.EvalItem") -> EvalSample:
+def _protect_sample(item: "EvalItem") -> EvalSample:
     ambiguity = None
     if item.ambiguity_slot:
         ambiguity = Ambiguity(
@@ -1182,14 +1189,14 @@ def test_item_from_record_loads_old_format_without_clarify_block():
     }
     assert "clarify" not in old_record
 
-    restored = runner.item_from_record(old_record)
+    restored = records.item_from_record(old_record)
 
     assert restored.final_turn == 1
     assert restored.execution_ok is True
     assert restored.ex is True
     assert restored.attempts == [attempt]
 
-    summary = runner.summarize([restored])
+    summary = summarize([restored])
     assert summary["total"] == 1
     assert summary["ex"] == 1
     assert summary["execution_ok"] == 1
@@ -1205,7 +1212,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
         "tokens": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
         "latency_s": 0.5,
     }
-    fixed = runner.EvalItem(
+    fixed = EvalItem(
         id="ambiguous_001",
         question="q",
         gold_sql="g",
@@ -1226,7 +1233,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
             _protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=True),
         ],
     )
-    regressed = runner.EvalItem(
+    regressed = EvalItem(
         id="ambiguous_002",
         question="q",
         gold_sql="g",
@@ -1253,7 +1260,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
             },
         ],
     )
-    untouched = runner.EvalItem(
+    untouched = EvalItem(
         id="clear_003",
         question="q",
         gold_sql="g",
@@ -1271,7 +1278,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
         terminated_reason=TERM_NO_CLARIFY,
         attempts=[_protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)],
     )
-    degraded = runner.EvalItem(
+    degraded = EvalItem(
         id="ambiguous_004",
         question="q",
         gold_sql="g",
@@ -1288,7 +1295,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
         attempts=[_protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True)],
     )
 
-    summary = runner.summarize([fixed, regressed, untouched, degraded])
+    summary = summarize([fixed, regressed, untouched, degraded])
 
     # 首轮基线 EX 与终态 EX 分开：fixed / regressed 各不影响净增
     assert summary["ex_first"] == 3
@@ -1353,7 +1360,7 @@ def test_summarize_reports_ex_first_final_and_clarify_stats():
 
 
 def test_summarize_empty_returns_total_zero():
-    assert runner.summarize([]) == {"total": 0}
+    assert summarize([]) == {"total": 0}
 
 
 def test_clarify_stats_defaults_without_asks_or_metrics():
@@ -1374,12 +1381,12 @@ def test_clarify_stats_defaults_without_asks_or_metrics():
         "terminated_reason": TERM_NO_CLARIFY,
     }
     items = [
-        runner.EvalItem(id="a", asked_slot="sales_amount", attempts=[no_metrics], **common),
-        runner.EvalItem(id="b", asked_slot=None, attempts=[no_metrics], **common),
-        runner.EvalItem(id="c", asked_slot=None, attempts=[no_metrics], **common),
+        EvalItem(id="a", asked_slot="sales_amount", attempts=[no_metrics], **common),
+        EvalItem(id="b", asked_slot=None, attempts=[no_metrics], **common),
+        EvalItem(id="c", asked_slot=None, attempts=[no_metrics], **common),
     ]
 
-    stats = runner.summarize(items)["clarify"]
+    stats = summarize(items)["clarify"]
 
     assert stats["asked"] == 1
     assert stats["avg_turns_asked"] == 0.0
@@ -1390,7 +1397,7 @@ def test_clarify_stats_defaults_without_asks_or_metrics():
 
 def test_resume_roundtrip_preserves_clarify_stats_and_fields():
     """续跑还原完整 clarify 字段后，汇总与一次性运行完全一致。"""
-    item = runner.EvalItem(
+    item = EvalItem(
         id="ambiguous_001",
         question="q",
         gold_sql="g",
@@ -1416,8 +1423,8 @@ def test_resume_roundtrip_preserves_clarify_stats_and_fields():
             _protect_attempt(2, sql="SELECT 2", execution_ok=True, ex=True),
         ],
     )
-    record = runner._to_record(1, _protect_sample(item), item)
-    restored = runner.item_from_record(record)
+    record = records._to_record(1, _protect_sample(item), item)
+    restored = records.item_from_record(record)
 
     assert restored.clarify_detection == item.clarify_detection
     assert restored.oracle_outcome == OUTCOME_MATCHED
@@ -1425,8 +1432,8 @@ def test_resume_roundtrip_preserves_clarify_stats_and_fields():
     assert restored.terminated_reason == TERM_CLARIFIED
     assert restored.max_turns == 2
 
-    fresh_summary = runner.summarize([item])
-    resumed_summary = runner.summarize([restored])
+    fresh_summary = summarize([item])
+    resumed_summary = summarize([restored])
     assert resumed_summary == fresh_summary
     assert resumed_summary["clarify"]["enabled"] is True
     assert resumed_summary["transitions"]["fixed"] == 1
@@ -1440,7 +1447,7 @@ def test_resume_roundtrip_summary_matches_fresh_summary():
     token 与耗时）。
     """
     items = [
-        runner.EvalItem(
+        EvalItem(
             id="clear_001",
             question="q1",
             gold_sql="SELECT count(*) FROM orders",
@@ -1454,7 +1461,7 @@ def test_resume_roundtrip_summary_matches_fresh_summary():
                 _protect_attempt(1, sql="SELECT 1", execution_ok=True, ex=True, latency_s=0.1)
             ],
         ),
-        runner.EvalItem(
+        EvalItem(
             id="clear_002",
             question="q2",
             gold_sql="SELECT count(*) FROM orders",
@@ -1482,7 +1489,7 @@ def test_resume_roundtrip_summary_matches_fresh_summary():
                 )
             ],
         ),
-        runner.EvalItem(
+        EvalItem(
             id="ambiguous_003",
             question="q3",
             gold_sql="SELECT count(*) FROM orders",
@@ -1509,10 +1516,10 @@ def test_resume_roundtrip_summary_matches_fresh_summary():
         ),
     ]
 
-    fresh_summary = runner.summarize(items)
-    resumed_summary = runner.summarize(
+    fresh_summary = summarize(items)
+    resumed_summary = summarize(
         [
-            runner.item_from_record(runner._to_record(i, _protect_sample(it), it))
+            records.item_from_record(records._to_record(i, _protect_sample(it), it))
             for i, it in enumerate(items, start=1)
         ]
     )
@@ -1526,7 +1533,7 @@ def test_item_from_record_picks_final_turn_not_last_attempt():
     回归点：旧实现用 attempts[-1] 还原 execution_ok / latency_s / result_truncated，
     导致回退场景 execution_ok 被误判为 False。
     """
-    item = runner.EvalItem(
+    item = EvalItem(
         id="ambiguous_099",
         question="q",
         gold_sql="SELECT count(*) FROM orders",
@@ -1563,10 +1570,10 @@ def test_item_from_record_picks_final_turn_not_last_attempt():
         ],
     )
 
-    record = runner._to_record(1, _protect_sample(item), item)
+    record = records._to_record(1, _protect_sample(item), item)
     assert record["clarify"]["final_turn"] == 1
 
-    restored = runner.item_from_record(record)
+    restored = records.item_from_record(record)
 
     # 终态字段全部来自第 1 轮（回退轮），不能被第 2 轮的失败污染
     assert restored.final_turn == 1
@@ -1578,7 +1585,7 @@ def test_item_from_record_picks_final_turn_not_last_attempt():
     assert restored.latency_s == 0.5  # 取采用轮的耗时，而非最后一轮
 
     # 汇总层也不能把回退项误判为未执行
-    summary = runner.summarize([restored])
+    summary = summarize([restored])
     assert summary["execution_ok"] == 1
     assert summary["ex"] == 0
     assert summary["total"] == 1
@@ -1586,7 +1593,7 @@ def test_item_from_record_picks_final_turn_not_last_attempt():
 
 def test_item_from_record_supports_final_turn_greater_than_one():
     """正向：final_turn=2 时取第 2 轮（澄清成功采用澄清轮），往返一致。"""
-    item = runner.EvalItem(
+    item = EvalItem(
         id="ambiguous_098",
         question="q",
         gold_sql="SELECT count(*) FROM orders",
@@ -1618,7 +1625,7 @@ def test_item_from_record_supports_final_turn_greater_than_one():
         ],
     )
 
-    restored = runner.item_from_record(runner._to_record(1, _protect_sample(item), item))
+    restored = records.item_from_record(records._to_record(1, _protect_sample(item), item))
 
     assert restored.final_turn == 2
     assert restored.predicted_sql == "SELECT clarified"
@@ -1637,7 +1644,7 @@ def test_item_from_record_clamps_invalid_final_turn():
         "final": {"sql": "SELECT 1", "ex": True},
         "clarify": {"final_turn": 5},  # 只有 1 轮，应夹取为 1
     }
-    restored = runner.item_from_record(record)
+    restored = records.item_from_record(record)
     assert restored.final_turn == 1
     assert restored.execution_ok is True
 
@@ -1656,7 +1663,7 @@ def _fake_clarified_factory(captured: dict):
         captured["sql_model"] = sql_model
         captured["fast_model"] = fast_model
 
-        item = runner.EvalItem(
+        item = EvalItem(
             id=sample.id,
             question=sample.question,
             gold_sql=sample.gold_sql,
@@ -1743,7 +1750,7 @@ def test_evaluate_file_clarify_dispatches_and_records_clarify_block(
 
 
 def test_evaluate_file_without_clarify_keeps_single_round_path(monkeypatch, tmp_path):
-    """默认 clarify=False 时不导入 / 不调用澄清分支，保持 M0/M1 单轮行为。"""
+    """默认 clarify=False 时不调用澄清分支，保持 M0/M1 单轮行为。"""
     _patch_pipeline(monkeypatch)
     path = _write_dataset(tmp_path, splits=("dev",))
 
@@ -1769,7 +1776,7 @@ def test_evaluate_file_without_clarify_keeps_single_round_path(monkeypatch, tmp_
 
 def test_transition_summary_covers_all_four_outcomes():
     items = [
-        runner.EvalItem(
+        EvalItem(
             id=name, question="q", gold_sql="SELECT 1", ex=final,
             execution_ok=True,
             attempts=[{"ex": first}, {"ex": final}], final_turn=2,
@@ -1779,7 +1786,7 @@ def test_transition_summary_covers_all_four_outcomes():
             ("regress", True, False), ("stable_fail", False, False),
         ]
     ]
-    summary = runner.summarize(items)
+    summary = summarize(items)
     assert summary["transitions"] == {
         "both_pass": 1, "fixed": 1, "regressed": 1, "both_fail": 1,
         "net": 0, "fixed_ids": ["repair"], "regressed_ids": ["regress"],
@@ -1790,7 +1797,7 @@ def test_transition_summary_covers_all_four_outcomes():
 
 def test_summary_rates_keep_full_denominator_and_latency_precision():
     items = [
-        runner.EvalItem(
+        EvalItem(
             id=str(index), question="q", gold_sql="SELECT 1",
             ex=index == 0, execution_ok=index < 2,
             error_code="llm_error: RuntimeError" if index == 2 else None,
@@ -1798,7 +1805,7 @@ def test_summary_rates_keep_full_denominator_and_latency_precision():
         )
         for index, latency in enumerate([0.12345, 0.23456, 0.34567])
     ]
-    summary = runner.summarize(items)
+    summary = summarize(items)
     assert summary["execution_rate"] == 0.6667
     assert summary["ex_rate"] == summary["ex_first_rate"] == summary["ex_final_rate"] == 0.3333
     assert summary["ex_rate_excluding_llm_errors"] == 0.5
@@ -1809,7 +1816,7 @@ def test_summary_rates_keep_full_denominator_and_latency_precision():
 
 
 def test_legacy_record_without_attempts_keeps_safe_defaults():
-    restored = runner.item_from_record({
+    restored = records.item_from_record({
         "sample": {"id": "legacy", "question": "q"},
         "gold": {"sql": "SELECT 1"},
         "attempts": [], "clarify": {"final_turn": 2},
@@ -1825,10 +1832,10 @@ def test_legacy_record_without_attempts_keeps_safe_defaults():
 
 def test_llm_error_reference_rate_rounds_to_four_places():
     items = [
-        runner.EvalItem(id=str(i), question="q", gold_sql="SELECT 1", ex=i == 0,
+        EvalItem(id=str(i), question="q", gold_sql="SELECT 1", ex=i == 0,
                         error_code="llm_error: RuntimeError" if i == 3 else None)
         for i in range(4)
     ]
-    summary = runner.summarize(items)
+    summary = summarize(items)
     assert summary["ex_rate"] == 0.25
     assert summary["ex_rate_excluding_llm_errors"] == 0.3333

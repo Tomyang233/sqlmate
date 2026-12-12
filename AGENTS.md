@@ -39,7 +39,7 @@ uv run python -m sqlmate.evaluation.cli     # smoke 评测（10 条）
 
 1. 改代码后先 `uv run pytest`。
 2. 涉及生成/评测的改动，再跑 smoke 评测确认 EX 没退化。
-3. 改裁决层（`compare` / `attribution` / `runner.summarize` / 数据集闸门）后，
+3. 改裁决层（`compare` / `attribution` / `summary.summarize` / 数据集闸门）后，
    对改动文件跑一次变异检查，并给新增分支补负向用例：
    命令、算子说明、结果解读与项目陷阱见 [D14 使用速查](docs/decisions/d14.md)。
 4. 实验记录写入 `artifacts/runs/`（模型、seed、逐题 SQL、EX、耗时）。

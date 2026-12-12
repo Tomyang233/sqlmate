@@ -153,8 +153,8 @@ def _resolve_clarify_meta(clarify: bool, max_turns: int) -> dict[str, Any]:
     """构造 run.json 的 clarify 配置块。
 
     关闭时直接返回全 None 形状，**不导入澄清栈**，让 M0 / M1 / A0 / A1 单轮 run
-    与澄清模块完全解耦；开启时延迟导入 ``clarify_eval``（它依赖 ``runner``，
-    而 ``runner`` 导入本模块，运行时导入打破循环），锁定版本与 hash。
+    与澄清模块完全解耦；开启时按需导入 ``clarify_eval``，锁定版本与 hash；
+    适配器只依赖结果契约与记录转换，不再反向依赖 ``runner``。
     """
     if not clarify:
         return {

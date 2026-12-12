@@ -1,7 +1,7 @@
 # 架构
 
-> 更新于 2026-12-10，按当前工作区实现核对。已实现到阶段 4.3.3（M2 批量运行、
-> 落盘与续跑）；阶段 4.3.4 的澄清专项汇总尚未实现。
+> 更新于 2026-12-12。阶段 4 主路径、专项汇总与 G4 验收已完成；
+> runner 已按结果契约、单题执行、记录转换和统计汇总拆分。
 > 任务编号与验收门见 [plan.md](plan.md)，进度与实验结果见 [status.md](status.md)。
 
 ## 目录
@@ -51,7 +51,11 @@ sqlmate/
 │   └── sandbox.py             唯一 SQL 执行出口
 └── evaluation/
     ├── cli.py                 命令行参数与汇总展示
-    ├── runner.py              批量调度、EvalItem、记录转换与汇总
+    ├── runner.py              批量调度、样本选择与续跑
+    ├── results.py             EvalItem 与首轮 / 终态字段读取
+    ├── single_case.py         单轮单题生成、沙箱执行与裁决
+    ├── records.py             attempt 构造、记录转换与续跑还原
+    ├── summary.py             EX、归因、切片与澄清成本汇总
     ├── artifacts.py           RunRecorder、产物与续跑兼容检查
     ├── dataset/
     │   ├── dataset.py         样本契约、加载与校验闸门
@@ -81,17 +85,17 @@ evaluation.cli
       → dataset.load_samples（字段、身份绑定、表 / 算子标签闸门）
       → split 过滤 → 可选 fast 分层抽样 → limit 截取
       → RunRecorder.create（新建或校验续跑）
-      → runner.evaluate_one（逐题）
+      → single_case.evaluate_one（逐题）
           → agent.generate.generate_sql
               → schema + 可选身份 + 可选业务口径 + 用户问题
               → llm.create_chat_model / 模型调用 → Generation
           → sandbox.execute_sql（预测 SQL、gold SQL、归因所需候选）
           → compare_result_sets → 失败归因 → EvalItem
-      → 逐题写 items.jsonl → summarize → 汇总产物
+      → records._to_record → 逐题写 items.jsonl → summary.summarize → 汇总产物
 ```
 
 `generate_sql` 只负责生成，返回 SQL、原始响应、耗时与 token 用量。
-`runner` 负责调用生成器、沙箱和裁决模块，不自行拼接 prompt。
+`runner` 只负责批量调度；`single_case` 调用生成器、沙箱和裁决模块，不自行拼接 prompt。
 gold 执行结果在单次批量运行内按 SQL 缓存。
 
 `--business-semantics` 默认关闭；开启时从独立的
@@ -146,12 +150,15 @@ gold 执行结果在单次批量运行内按 SQL 缓存。
 | 语义归因 | SQL 特征、比较结果及必要的候选执行结果 → `Attribution` | 使用 AST 与固定优先级规则；候选执行通过调用方传入的沙箱回调 |
 | 澄清运行时 | 问题与 `answer_callback` → `ClarifyResult` | 不导入 oracle / 模拟器；可选 `gold_result` 只用于判分，不参与分支选择 |
 | 澄清评测适配 | 样本、gold、编排结果 → `EvalItem` 与元数据 | oracle / 模拟器读取标注，生成路径只获得选项解释 |
-| 批量与产物 | `EvalItem` → 逐题记录、汇总、失败报告 | `runner` 调度与汇总，`artifacts` 管理文件和运行兼容性 |
+| 批量与产物 | `EvalItem` → 逐题记录、汇总、失败报告 | `runner` 调度，`records` 转换，`summary` 汇总；`artifacts` 管理文件和运行兼容性 |
 
 运行时检测和编排复用 `evaluation.adjudication.compare` 的纯结果集比较函数，
 因此当前并非完全单向的包依赖；隔离重点是评测标注不进入生成路径。
-`clarify_eval` 使用 `runner.EvalItem` 与 `build_attempt`，
-`runner` 在启用澄清的批量分支中延迟导入适配器，避免循环导入。
+`clarify_eval` 直接依赖 `results.EvalItem` 与 `records.build_attempt`，不再反向导入
+`runner`；调度器正常导入适配模块，只有启用澄清才创建 fast 模型并调用适配器。
+`summary` 只读取结果契约，不依赖调度、记录转换或单题执行；`records` 不调用模型或 SQL。
+原有 `runner.EvalItem/evaluate_one/build_attempt/item_from_record/summarize` 导入暂保留为
+兼容重导出，项目内部调用方使用职责模块；依赖方向由边界测试约束。
 
 ### 首轮、轨迹与终态
 
@@ -163,8 +170,8 @@ gold 执行结果在单次批量运行内按 SQL 缓存。
   用于保留基线错误；顶层 `failure_type` 描述终态，不能与首轮归因混用。
 - 澄清评测适配会通过沙箱再次执行轨迹 SQL，补齐结果摘要与归因所需信息；
   该适配过程使用独立的预测 SQL 缓存。
-- 现有逐题耗时 / token 汇总尚未形成包含检测候选的完整成本口径；
-  检测调用与用量保存在 detection 元数据中，完整拆分归阶段 4.3.4。
+- `summary.clarify` 分别汇总检测、首轮和澄清轮的耗时 / token，并计算总成本；
+  检测 / outcome 元数据会在续跑时还原，首轮与终态 EX 及四格转移同时保留。
 
 ## 执行安全与数据集闸门
 
@@ -212,7 +219,6 @@ gold 执行结果在单次批量运行内按 SQL 缓存。
 
 | 计划位置 | 待实现能力 |
 |---|---|
-| 阶段 4.3.4 / 阶段 4.4 | 澄清专项汇总与验收：EX@first/final、outcome 分布、增益、检测与生成成本拆分；检测 / outcome 元数据尚未还原进 EvalItem |
 | 阶段 3 的条件实验 | schema 检索、向量索引、外键补全与可选 few-shot；满足触发条件后再实现 |
 | 阶段 5（M3） | 结构化错误回灌、自修复与有界重试 |
 | 阶段 6（M4） | 会话 UI、SQL / 表格 / 图表与解释展示 |

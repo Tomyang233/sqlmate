@@ -1,5 +1,5 @@
 from sqlmate.agent.generate import extract_sql
-from sqlmate.evaluation.runner import summarize
+from sqlmate.evaluation.summary import summarize
 
 
 def test_extract_plain_sql():
@@ -22,7 +22,7 @@ def test_extract_sql_keeps_with():
 
 
 def test_summarize_rates():
-    from sqlmate.evaluation.runner import EvalItem
+    from sqlmate.evaluation.results import EvalItem
 
     results = [
         EvalItem(id="a", question="", gold_sql="", execution_ok=True, ex=True, latency_s=1.0),
@@ -37,7 +37,7 @@ def test_summarize_rates():
 
 
 def test_summarize_token_totals():
-    from sqlmate.evaluation.runner import EvalItem
+    from sqlmate.evaluation.results import EvalItem
 
     results = [
         EvalItem(
