@@ -7,9 +7,9 @@ from .adjudication.attribution import UNKNOWN_LABEL
 from .adjudication.noise import noise_band_pp
 from .results import (
     EvalItem,
-    _expected_error_hit,
-    _first_attempt_failure_type,
-    _first_attempt_label,
+    expected_error_hit,
+    first_attempt_failure_type,
+    first_attempt_label,
 )
 
 def _rates(results: list[EvalItem]) -> dict[str, Any]:
@@ -62,7 +62,7 @@ def _group_by_ambiguity(results: list[EvalItem]) -> dict[str, dict[str, Any]]:
 def _attribution_by_category(results: list[EvalItem]) -> dict[str, dict[str, int]]:
     groups: dict[str, dict[str, int]] = {}
     for result in results:
-        label = _first_attempt_label(result)
+        label = first_attempt_label(result)
         if label is None:
             continue
         key = result.category or "unassigned"
@@ -76,7 +76,7 @@ def _attribution_by_category(results: list[EvalItem]) -> dict[str, dict[str, int
 def _attribution_by_operator(results: list[EvalItem]) -> dict[str, dict[str, int]]:
     groups: dict[str, dict[str, int]] = {}
     for result in results:
-        label = _first_attempt_label(result)
+        label = first_attempt_label(result)
         if label is None:
             continue
         for operator in result.operators or ("untagged",):
@@ -97,7 +97,7 @@ def _expected_error_stats(results: list[EvalItem]) -> dict[str, Any]:
         total += 1
         bucket = by_code.setdefault(result.expected_error, {"total": 0, "matched": 0})
         bucket["total"] += 1
-        if _expected_error_hit(result.error_code, result.expected_error) is True:
+        if expected_error_hit(result.error_code, result.expected_error) is True:
             matched += 1
             bucket["matched"] += 1
     return {
@@ -218,6 +218,119 @@ def _clarify_stats(results: list[EvalItem]) -> dict[str, Any]:
     }
 
 
+def _rate(numerator: int, denominator: int) -> float | None:
+    """比率；分母为 0 时返回 None（JSON 序列化为 null），不臆造 0.0。"""
+    return round(numerator / denominator, 4) if denominator else None
+
+
+def _repair_stats(results: list[EvalItem]) -> dict[str, Any]:
+    """自修复专项统计：触发 / 恢复 / EX 修复 / 退化 / 停止原因 / 错误矩阵 / 成本。
+
+    仅统计带自修复轨迹的 item（``repair`` 非空）。非修复 run 返回
+    ``{"enabled": False}``，与旧 summary 的读取方完全兼容。
+
+    口径（见 docs/plans/stage-5-repair.md 评分表）：
+    - 触发 = repair.triggered 的样本数；
+    - 执行恢复 = 触发样本中终态 execution_ok=true；
+    - EX 修复 = 触发样本中终态 EX=true（执行成功但 EX=false 只计恢复，不计修复）；
+    - 退化 = 全量 repair-run 样本中首轮 EX=true、终态 EX=false，目标 0；
+    - 错误矩阵按首轮 error_code 分行，列示触发 / 恢复 / EX 修复 / 停止原因；
+    - 分母为 0 的比率输出 null；任一切片 n<10 标记 insufficient_sample。
+    """
+    items = [result for result in results if result.repair is not None]
+    if not items:
+        return {"enabled": False}
+
+    triggered = [r for r in items if (r.repair or {}).get("triggered")]
+    recovered = [r for r in triggered if (r.repair or {}).get("recovered")]
+    ex_repaired = [r for r in triggered if (r.repair or {}).get("ex_repaired")]
+    n_triggered = len(triggered)
+
+    stop_reasons: dict[str, int] = {}
+    by_error_rows: dict[str, dict[str, Any]] = {}
+    for result in triggered:
+        meta = result.repair or {}
+        reason = meta.get("stop_reason") or "unknown"
+        stop_reasons[reason] = stop_reasons.get(reason, 0) + 1
+        code = meta.get("initial_error_code") or "unknown"
+        row = by_error_rows.setdefault(
+            code,
+            {
+                "triggered": 0,
+                "recovered": 0,
+                "ex_repaired": 0,
+                "stop_reasons": {},
+            },
+        )
+        row["triggered"] += 1
+        if meta.get("recovered"):
+            row["recovered"] += 1
+        if meta.get("ex_repaired"):
+            row["ex_repaired"] += 1
+        row["stop_reasons"][reason] = row["stop_reasons"].get(reason, 0) + 1
+
+    by_error: dict[str, Any] = {}
+    for code in sorted(by_error_rows):
+        row = by_error_rows[code]
+        n = row["triggered"]
+        by_error[code] = {
+            "triggered": n,
+            "recovered": row["recovered"],
+            "ex_repaired": row["ex_repaired"],
+            "execution_recovery_rate": _rate(row["recovered"], n),
+            "ex_repair_rate": _rate(row["ex_repaired"], n),
+            "stop_reasons": dict(sorted(row["stop_reasons"].items())),
+            "insufficient_sample": n < 10,
+        }
+
+    # 退化口径：全量 repair-run 样本（不只触发集），首轮 EX=true → 终态 EX=false
+    regressed = 0
+    regressed_ids: list[str] = []
+    for result in items:
+        first = _attempt_ex(result.attempts[0]) if result.attempts else result.ex
+        if first and not result.ex:
+            regressed += 1
+            regressed_ids.append(result.id)
+
+    edge_items = [r for r in items if r.category == "edge"]
+    edge_triggered = sum(1 for r in edge_items if (r.repair or {}).get("triggered"))
+
+    tokens = {
+        layer: {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        for layer in ("first", "repair", "total")
+    }
+    latency = {"first": 0.0, "repair": 0.0, "total": 0.0}
+    for result in items:
+        meta = result.repair or {}
+        meta_tokens = meta.get("tokens") or {}
+        meta_latency = meta.get("latency_s") or {}
+        for layer in ("first", "repair", "total"):
+            _add_token_totals(tokens[layer], meta_tokens.get(layer))
+            latency[layer] += float(meta_latency.get(layer) or 0.0)
+
+    return {
+        "enabled": True,
+        "items": len(items),
+        "triggered": n_triggered,
+        "recovered": len(recovered),
+        "ex_repaired": len(ex_repaired),
+        "regressed": regressed,
+        "regressed_ids": regressed_ids,
+        "execution_recovery_rate": _rate(len(recovered), n_triggered),
+        "ex_repair_rate": _rate(len(ex_repaired), n_triggered),
+        "stop_reasons": dict(sorted(stop_reasons.items())),
+        "by_error": by_error,
+        "insufficient_sample": n_triggered < 10,
+        "edge": {
+            "items": len(edge_items),
+            "triggered": edge_triggered,
+            "insufficient_sample": edge_triggered < 10,
+        },
+        "tokens": tokens,
+        "latency_s": {key: round(value, 3) for key, value in latency.items()},
+    }
+
+
 def summarize(results: list[EvalItem]) -> dict[str, Any]:
     """汇总评测结果。
 
@@ -225,9 +338,10 @@ def summarize(results: list[EvalItem]) -> dict[str, Any]:
     避免自修复或后续重试成功后首轮错误从分布中消失；终态分布单独放在
     final_failure_types 中。
 
-    同时输出 EX@first / EX@final、首轮→终态双向转移（transitions）与澄清专项
-    统计（clarify：轮数、oracle outcome、终止原因、检测与成本拆分）。非澄清
-    run 的 clarify 为 ``{"enabled": False}``，旧读取方无需改动。
+    同时输出 EX@first / EX@final、首轮→终态双向转移（transitions）、澄清专项
+    统计（clarify）与自修复专项统计（repair：触发 / 恢复 / EX 修复 / 错误矩阵 /
+    分层成本）。非澄清 run 的 clarify 与非修复 run 的 repair 均为
+    ``{"enabled": False}``，旧读取方无需改动。
     """
     total = len(results)
     if total == 0:
@@ -247,10 +361,10 @@ def summarize(results: list[EvalItem]) -> dict[str, Any]:
                 final_failure_types.get(result.failure_type, 0) + 1
             )
 
-        failure_type = _first_attempt_failure_type(result)
+        failure_type = first_attempt_failure_type(result)
         if failure_type:
             failure_types[failure_type] = failure_types.get(failure_type, 0) + 1
-        label = _first_attempt_label(result)
+        label = first_attempt_label(result)
         if label:
             attribution[label] = attribution.get(label, 0) + 1
             if failure_type == "semantic":
@@ -297,6 +411,8 @@ def summarize(results: list[EvalItem]) -> dict[str, Any]:
         "transitions": _transition_stats(results),
         # 澄清专项统计；非澄清 run 为 {"enabled": False}，旧读取方无感
         "clarify": _clarify_stats(results),
+        # 自修复专项统计；非修复 run 为 {"enabled": False}，旧读取方无感
+        "repair": _repair_stats(results),
         # 参考值：LLM 调用失败不是模型能力问题，主指标分母仍固定为 total
         "ex_rate_excluding_llm_errors": (
             round(ex / evaluated_total, 4) if evaluated_total else 0.0

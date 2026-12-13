@@ -11,10 +11,16 @@ token / 延迟对比与成对 bootstrap 95% 置信区间。
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+# 脚本直跑时 sys.path[0] 是 scripts/，需把项目根加入才能 import sqlmate
+# （环境未将 sqlmate 安装到 site-packages）。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import json
 import random
-from pathlib import Path
 from typing import Any, Iterable
 
 from sqlmate.evaluation.adjudication.noise import classify_signal, noise_band_pp, signal_label

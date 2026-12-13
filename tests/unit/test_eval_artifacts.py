@@ -7,6 +7,7 @@ from sqlmate.agent.business_semantics import (
     business_semantics_hash,
 )
 from sqlmate.agent.clarify import clarification_protocol_hash
+from sqlmate.agent.repair import REPAIR_LOOP_VERSION, repair_prompt_hash
 from sqlmate.evaluation.artifacts import RunRecorder, result_hash
 from sqlmate.evaluation.clarify.clarify_oracle import intent_mapping_hash
 from sqlmate.evaluation.dataset.dataset import EvalSample
@@ -666,4 +667,149 @@ def test_resume_rejects_clarify_protocol_hash_drift(tmp_path):
             resume=True,
             settings=_settings(),
             clarify=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 5.0 M3 repair 配置冻结与续跑校验
+# ---------------------------------------------------------------------------
+
+
+def test_run_meta_repair_disabled_by_default_and_old_run_compatible(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset, samples=_samples(), root=tmp_path / "runs", settings=_settings()
+    )
+    run_json = recorder.run_dir / "run.json"
+    meta = json.loads(run_json.read_text(encoding="utf-8"))
+
+    assert meta["repair"] == {
+        "enabled": False,
+        "max_repairs": None,
+        "loop_version": None,
+        "prompt_hash": None,
+    }
+
+    del meta["repair"]
+    run_json.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    resumed = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        run_dir=recorder.run_dir,
+        resume=True,
+        settings=_settings(),
+    )
+    assert resumed.meta["repair"]["enabled"] is False
+
+
+def test_run_meta_repair_enabled_locks_frozen_protocol(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        repair=True,
+    )
+    meta = json.loads((recorder.run_dir / "run.json").read_text(encoding="utf-8"))
+
+    assert meta["repair"] == {
+        "enabled": True,
+        "max_repairs": 2,
+        "loop_version": REPAIR_LOOP_VERSION,
+        "prompt_hash": repair_prompt_hash(),
+    }
+    assert repair_prompt_hash() == "ef21e183e9cae10ba87822c2c0e2ca1a5ce7c4351654b7bd71067a202d96bdf4"
+
+
+def test_resume_keeps_matching_repair_run(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        repair=True,
+    )
+
+    resumed = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        run_dir=recorder.run_dir,
+        resume=True,
+        settings=_settings(),
+        repair=True,
+    )
+    assert resumed.meta["repair"]["enabled"] is True
+    assert resumed.meta["repair"]["max_repairs"] == 2
+
+
+def test_resume_rejects_repair_switch_change(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+    )
+
+    with pytest.raises(ValueError, match="自修复开关"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+            repair=True,
+        )
+
+
+@pytest.mark.parametrize("key", ["max_repairs", "loop_version", "prompt_hash"])
+def test_resume_rejects_repair_config_drift(tmp_path, key):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+    recorder = RunRecorder.create(
+        dataset_path=dataset,
+        samples=_samples(),
+        root=tmp_path / "runs",
+        settings=_settings(),
+        repair=True,
+    )
+    max_repairs = 2
+    if key == "max_repairs":
+        max_repairs = 3
+    else:
+        run_json = recorder.run_dir / "run.json"
+        meta = json.loads(run_json.read_text(encoding="utf-8"))
+        meta["repair"][key] = "tampered"
+        run_json.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=key):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            run_dir=recorder.run_dir,
+            resume=True,
+            settings=_settings(),
+            repair=True,
+            max_repairs=max_repairs,
+        )
+
+
+def test_repair_rejects_non_positive_max_repairs(tmp_path):
+    dataset = tmp_path / "gold.json"
+    dataset.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="max_repairs"):
+        RunRecorder.create(
+            dataset_path=dataset,
+            samples=_samples(),
+            root=tmp_path / "runs",
+            settings=_settings(),
+            repair=True,
+            max_repairs=0,
         )

@@ -20,6 +20,8 @@ def _fake_evaluate(captured: dict):
         business_semantics=False,
         clarify=False,
         max_turns=2,
+        repair=False,
+        max_repairs=2,
         fast=None,
         on_run_created=None,
     ):
@@ -34,6 +36,8 @@ def _fake_evaluate(captured: dict):
             business_semantics=business_semantics,
             clarify=clarify,
             max_turns=max_turns,
+            repair=repair,
+            max_repairs=max_repairs,
             fast=fast,
         )
         if save and on_run_created is not None:
@@ -70,6 +74,8 @@ def test_cli_forwards_arguments(monkeypatch):
         "business_semantics": False,
         "clarify": False,
         "max_turns": 2,
+        "repair": False,
+        "max_repairs": 2,
         "fast": None,
     }
 
@@ -197,6 +203,33 @@ def test_cli_forwards_max_turns(monkeypatch):
     assert captured["max_turns"] == 3
 
 
+def test_cli_forwards_repair_and_max_repairs(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert (
+        cli.main(
+            [
+                "--file",
+                "x.json",
+                "--split",
+                "dev",
+                "--stage",
+                "m3",
+                "--business-semantics",
+                "--repair",
+                "--max-repairs",
+                "3",
+            ]
+        )
+        == 0
+    )
+
+    assert captured["repair"] is True
+    assert captured["max_repairs"] == 3
+
+
 def test_cli_rejects_invalid_max_turns(monkeypatch):
     captured: dict = {}
     monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
@@ -204,6 +237,18 @@ def test_cli_rejects_invalid_max_turns(monkeypatch):
 
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--file", "x.json", "--max-turns", "0"])
+
+    assert excinfo.value.code == 2
+    assert captured == {}
+
+
+def test_cli_rejects_invalid_max_repairs(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--file", "x.json", "--max-repairs", "0"])
 
     assert excinfo.value.code == 2
     assert captured == {}

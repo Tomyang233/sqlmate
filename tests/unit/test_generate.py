@@ -137,6 +137,24 @@ def test_generate_sql_forwards_clarification():
     assert "### 澄清口径\n按滚动 30 天" in model.messages[-1].content
 
 
+def test_build_user_prompt_appends_repair_context_after_question():
+    question = "一共有多少个订单？"
+    repair_context = "### SQL 执行错误修复\n修复 SQL"
+
+    prompt = build_user_prompt(question, repair_context=repair_context)
+
+    assert prompt.index(f"### 问题\n{question}") < prompt.index(repair_context)
+    assert prompt.startswith(build_user_prompt(question))
+
+
+def test_generate_sql_forwards_repair_context():
+    model = FakeModel("SELECT 1")
+
+    generate_sql("一共有多少个订单？", model=model, repair_context="修复失败 SQL")
+
+    assert "修复失败 SQL" in model.messages[-1].content
+
+
 def test_generate_sql_uses_frozen_generation_options(monkeypatch):
     captured: dict = {}
 

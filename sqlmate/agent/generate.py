@@ -32,6 +32,7 @@ def build_user_prompt(
     *,
     business_semantics: bool = False,
     clarification: str | None = None,
+    repair_context: str | None = None,
 ) -> str:
     parts = [f"### Schema\n{render_schema()}"]
     if customer_unique_id:
@@ -45,6 +46,8 @@ def build_user_prompt(
     if clarification:
         parts.append(f"### 澄清口径\n{clarification}")
     parts.append(f"### 问题\n{question}")
+    if repair_context:
+        parts.append(repair_context)
     return "\n\n".join(parts)
 
 
@@ -123,12 +126,14 @@ def generate_sql(
     *,
     business_semantics: bool = False,
     clarification: str | None = None,
+    repair_context: str | None = None,
 ) -> Generation:
     """调用模型生成 SQL，返回清洗后的 SQL 和原始输出。
 
     customer_unique_id 非空时注入当前登录用户身份，用于 scope=customer 样本；
     business_semantics 为 True 时在 user prompt 中追加统一业务口径（A1 实验组）；
-    clarification 为单个选项解释，只用于 M2 候选生成，默认 None 时 prompt 与 M0/M1 逐字一致。
+    clarification 为单个选项解释，只用于 M2 候选生成，默认 None 时 prompt 与 M0/M1 逐字一致；
+    repair_context 为 M3 失败回灌段，仅追加在原问题之后，不改变已有上下文。
     """
     if model is None:
         model = create_chat_model(streaming=False, enable_thinking=False)
@@ -143,6 +148,7 @@ def generate_sql(
                     customer_unique_id,
                     business_semantics=business_semantics,
                     clarification=clarification,
+                    repair_context=repair_context,
                 )
             ),
         ]

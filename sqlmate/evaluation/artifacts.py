@@ -32,6 +32,11 @@ from ..agent.business_semantics import (
     business_semantics_hash,
 )
 from ..agent.generate import SYSTEM_PROMPT
+from ..agent.repair import (
+    MAX_REPAIRS,
+    REPAIR_LOOP_VERSION,
+    repair_prompt_hash,
+)
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
 from ..settings import PROJECT_ROOT, Settings, get_settings
@@ -173,6 +178,25 @@ def _resolve_clarify_meta(clarify: bool, max_turns: int) -> dict[str, Any]:
     return clarify_run_meta(True, max_turns)
 
 
+def _resolve_repair_meta(repair: bool, max_repairs: int) -> dict[str, Any]:
+    """构造 run.json 的 M3 配置块，并让旧单轮 run 按关闭状态兼容续跑。"""
+    if not repair:
+        return {
+            "enabled": False,
+            "max_repairs": None,
+            "loop_version": None,
+            "prompt_hash": None,
+        }
+    if max_repairs < 1:
+        raise ValueError("max_repairs 必须 >= 1")
+    return {
+        "enabled": True,
+        "max_repairs": max_repairs,
+        "loop_version": REPAIR_LOOP_VERSION,
+        "prompt_hash": repair_prompt_hash(),
+    }
+
+
 def _build_meta(
     run_id: str,
     dataset_path: Path,
@@ -186,6 +210,8 @@ def _build_meta(
     fast_seed: int = 42,
     clarify: bool = False,
     max_turns: int = 2,
+    repair: bool = False,
+    max_repairs: int = MAX_REPAIRS,
 ) -> dict[str, Any]:
     dsn = urlparse(settings.sqlmate_dsn)
     llm_host = urlparse(settings.llm_base_url).hostname or ""
@@ -240,6 +266,8 @@ def _build_meta(
         "usage": {"input_tokens": None, "output_tokens": None, "total_tokens": None},
         # M2 澄清编排配置；单轮 run 为 enabled=False 全 None，续跑时逐项校验
         "clarify": _resolve_clarify_meta(clarify, max_turns),
+        # M3 自修复配置；当前先冻结协议元数据，执行循环在后续检查点接入
+        "repair": _resolve_repair_meta(repair, max_repairs),
     }
 
 
@@ -267,6 +295,8 @@ class RunRecorder:
         fast_seed: int = 42,
         clarify: bool = False,  # M2 澄清编排开关；默认关闭保持 M0/M1 单轮行为
         max_turns: int = 2,  # 澄清最大轮次；仅 clarify=True 时生效
+        repair: bool = False,  # M3 自修复开关；默认关闭保持单轮行为
+        max_repairs: int = MAX_REPAIRS,  # 最大修复轮数；仅 repair=True 时生效
         root: str | Path | None = None,
         settings: Settings | None = None,
     ) -> "RunRecorder":
@@ -352,6 +382,22 @@ class RunRecorder:
                             f"澄清配置与 run.json 不一致（{key}），不能续跑："
                             f"{recorded_clarify.get(key)!r} != {expected_clarify[key]!r}"
                         )
+            # M3 配置逐项校验；旧 run 没有 repair 块时按默认关闭处理。
+            expected_repair = _resolve_repair_meta(repair, max_repairs)
+            recorded_repair = meta.get("repair") or {}
+            recorded_repair_enabled = bool(recorded_repair.get("enabled"))
+            if recorded_repair_enabled != expected_repair["enabled"]:
+                raise ValueError(
+                    "自修复开关与 run.json 不一致，不能续跑："
+                    f"{recorded_repair_enabled!r} != {expected_repair['enabled']!r}"
+                )
+            if expected_repair["enabled"]:
+                for key in ("max_repairs", "loop_version", "prompt_hash"):
+                    if recorded_repair.get(key) != expected_repair[key]:
+                        raise ValueError(
+                            f"自修复配置与 run.json 不一致（{key}），不能续跑："
+                            f"{recorded_repair.get(key)!r} != {expected_repair[key]!r}"
+                        )
             meta["history"] = "running"
             meta["finished_at"] = None
             meta.pop("error", None)
@@ -360,6 +406,7 @@ class RunRecorder:
             meta["dataset"]["limit"] = limit
             meta["dataset"]["fast_slice"] = expected_fast
             meta["clarify"] = expected_clarify
+            meta["repair"] = expected_repair
             recorder = cls(target, meta)
             recorder.records = _load_records(recorder.items_path)
             recorder._write_meta()
@@ -379,6 +426,8 @@ class RunRecorder:
             fast_seed=fast_seed,
             clarify=clarify,
             max_turns=max_turns,
+            repair=repair,
+            max_repairs=max_repairs,
         )
         recorder = cls(target, meta)
         recorder._write_meta()

@@ -7,7 +7,7 @@ from ..execution.sandbox import SandboxResult
 from .adjudication.attribution import Attribution
 from .artifacts import SCHEMA_VERSION, result_hash
 from .dataset.dataset import EvalSample
-from .results import EvalItem, _expected_error_hit, _first_attempt_attribution
+from .results import EvalItem, expected_error_hit, first_attempt_attribution
 
 MAX_RAW_CHARS = 4000
 
@@ -50,7 +50,7 @@ def build_attempt(
     }
 
 
-def _apply_clarify_meta(item: EvalItem, meta: dict[str, Any]) -> None:
+def apply_clarify_meta(item: EvalItem, meta: dict[str, Any]) -> None:
     """把 ``clarify_block_meta`` 的结果写回 EvalItem。
 
     这样 summarize 与续跑恢复都只读 EvalItem，不另维护一份可能与落盘不一致的轨迹。
@@ -68,7 +68,7 @@ def _to_record(
     item: EvalItem,
 ) -> dict[str, Any]:
     first_attempt = item.attempts[0] if item.attempts else None
-    first_attribution = _first_attempt_attribution(item)
+    first_attribution = first_attempt_attribution(item)
     expected_error = (
         sample.expected_error if sample.expected_error is not None else item.expected_error
     )
@@ -127,13 +127,25 @@ def _to_record(
             "attempt_count": len(item.attempts),
             "error_code": item.error_code,
             "failure_type": item.failure_type,
-            "expected_error_hit": _expected_error_hit(item.error_code, expected_error),
+            "expected_error_hit": expected_error_hit(item.error_code, expected_error),
         },
         # 多轮感知元数据：final_turn + （M2）检测 / oracle outcome / 终止原因。
         # 旧记录（M0/M1）无此键，item_from_record 缺省按 1 处理，保持兼容。
         "clarify": clarify_block,
+        # M3 自修复轨迹：触发 / 停止原因 / 首轮错误码 / 恢复与 EX 修复标记 / 分层成本。
+        # 非修复 run 为 None；旧记录无此键，item_from_record 还原为 None，保持兼容。
+        "repair": item.repair,
         "attribution": first_attribution,
     }
+
+
+def to_record(index: int, sample: EvalSample, item: EvalItem) -> dict[str, Any]:
+    """公开记录序列化入口，供脚本与外部工具复用同构轨迹。
+
+    内部等价于 ``_to_record``；单独暴露是为了让 scripts 不必直接引用私有函数，
+    保持与正式 run 的 items.jsonl 记录格式完全一致。
+    """
+    return _to_record(index, sample, item)
 
 
 def item_from_record(record: dict[str, Any]) -> EvalItem:
@@ -170,9 +182,13 @@ def item_from_record(record: dict[str, Any]) -> EvalItem:
     raw_detection = clarify.get("detection")
     detection = raw_detection if isinstance(raw_detection, dict) else None
 
-    # 澄清 run 的 item.latency_s / tokens 是各轮之和（见 clarify_result_to_eval_item），
+    # 自修复轨迹：旧记录 / 非修复 run 无此键，还原为 None。
+    raw_repair = record.get("repair")
+    repair_block = raw_repair if isinstance(raw_repair, dict) else None
+
+    # 多轮 run（澄清或自修复）的 item.latency_s / tokens 是各轮之和，
     # 续跑必须同样聚合，否则多轮记录的延迟与成本会比一次性运行少算。
-    if max_turns is not None:
+    if max_turns is not None or repair_block is not None:
         latency_s = round(
             sum(float(attempt.get("latency_s") or 0.0) for attempt in attempts), 3
         )
@@ -228,4 +244,5 @@ def item_from_record(record: dict[str, Any]) -> EvalItem:
         asked_slot=clarify.get("asked_slot"),
         terminated_reason=clarify.get("terminated_reason"),
         max_turns=max_turns,
+        repair=repair_block,
     )
