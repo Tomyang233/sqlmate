@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from ..agent.repair import MAX_REPAIRS
+from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from ..execution.sandbox import SandboxResult
 from ..llm import create_chat_model
 from ..settings import get_settings

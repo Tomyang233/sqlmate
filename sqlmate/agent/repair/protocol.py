@@ -4,10 +4,10 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from ..execution.sandbox import SandboxResult
-from .generate import Generation, generate_sql
+from sqlmate.execution.sandbox import SandboxResult
+from sqlmate.agent.generate import Generation, generate_sql
 
-REPAIR_LOOP_VERSION = "v1"
+REPAIR_LOOP_VERSION = "v2"
 MAX_REPAIRS = 2
 
 REPAIR_PROMPT = """### SQL 执行错误修复

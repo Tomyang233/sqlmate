@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from sqlmate.agent.clarify_loop import (
+from sqlmate.agent.clarify.loop import (
     ClarifyResult,
     ClarifyTurn,
     TERM_CLARIFIED,
@@ -154,6 +154,7 @@ def test_evaluate_file_forwards_business_semantics(monkeypatch, tmp_path):
 
 
 def test_evaluate_file_forwards_repair_to_single_case(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
     captured: dict = {}
 
     def fake_evaluate_one(sample, gold_cache, model, **kwargs):
@@ -859,6 +860,7 @@ def test_evaluate_one_attributes_gold_error(monkeypatch):
 
 
 def test_evaluate_one_records_generation_error_attempt(monkeypatch):
+    _patch_pipeline(monkeypatch)
     def fake_generate(
         question: str,
         model: object,
@@ -2361,3 +2363,19 @@ def test_llm_error_reference_rate_rounds_to_four_places():
     summary = summarize(items)
     assert summary["ex_rate"] == 0.25
     assert summary["ex_rate_excluding_llm_errors"] == 0.3333
+
+
+@pytest.mark.parametrize('length,truncated', [(4000, False), (4001, True)])
+def test_failed_gold_metadata_and_raw_truncation_boundary(monkeypatch, length, truncated):
+    sample = _sample()
+    monkeypatch.setattr(single_case, 'generate_sql', lambda *args, **kwargs:
+                        Generation(sql='SELECT 1', raw='x' * length, latency_s=0.1))
+    monkeypatch.setattr(single_case, 'execute_sql', lambda sql:
+                        SandboxResult(ok=True, columns=['n'], rows=[(1,)], row_count=1))
+    item = single_case.evaluate_one(
+        sample, {sample.gold_sql: SandboxResult(ok=False, error_code='syntax_error')}, model=object(),
+    )
+    assert item.gold_row_count == 0
+    assert item.gold_truncated is False
+    assert item.raw_truncated is truncated
+    assert item.failure_type == 'gold'

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...agent.clarify import ClarificationQuestion, ClarificationSlot
+from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
 from .clarify_oracle import resolve_intent_option
 from ..dataset.dataset import EvalSample
 

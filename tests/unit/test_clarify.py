@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from sqlmate.agent.clarify import (
+from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_PROTOCOL_VERSION,
     CLARIFICATION_SLOTS,
     ClarificationProtocolError,
@@ -174,7 +174,7 @@ def test_agent_runtime_does_not_read_eval_labels():
     pattern = re.compile(r"\.ambiguity\b|\buser_intent\b|\bcandidate_sqls\b")
     offenders = [
         path.name
-        for path in AGENT_DIR.glob("*.py")
+        for path in AGENT_DIR.rglob("*.py")
         if pattern.search(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []

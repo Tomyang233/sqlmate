@@ -1,6 +1,6 @@
 """按 JSON moves 映射搬迁普通 Python 模块；默认仅预览，不改业务代码。
 
-uv run python scripts/relocate_modules.py relocation.json [--apply]
+uv run python -m scripts.file_organization.relocate_modules relocation.json [--apply]
 清单示例：{"moves": {"sqlmate/agent/foo.py": "sqlmate/agent/feature/foo.py"}}
 仅扫描 sqlmate/、tests/、scripts/；不支持搬迁包 __init__.py、覆盖或交换文件。
 特殊字符串引用、资源相对路径和导入中的注释需人工处理后重试。
@@ -14,7 +14,7 @@ import importlib.util
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCOPES = ("sqlmate", "tests", "scripts")
 
 

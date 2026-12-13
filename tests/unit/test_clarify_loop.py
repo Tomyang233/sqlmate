@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from sqlmate.agent import clarify_loop as loop_module
-from sqlmate.agent.clarify_loop import (
+from sqlmate.agent.clarify import loop as loop_module
+from sqlmate.agent.clarify.loop import (
     MAX_TURNS,
     TERM_CLARIFIED,
     TERM_DEGRADED,
@@ -14,7 +14,7 @@ from sqlmate.agent.clarify_loop import (
     TERM_NO_CLARIFY,
     run_clarification,
 )
-from sqlmate.agent.detect import DetectionResult
+from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.generate import Generation
 from sqlmate.execution.sandbox import SandboxResult
 
@@ -81,19 +81,19 @@ def test_no_clarify_uses_baseline_and_skips_callback(monkeypatch):
         called["n"] += 1
         return "with_freight"
 
-    result = run_clarification("销售总额是多少？", answer_callback=cb, gold_result=_result([(100,)]))
+    result = run_clarification("销售总额是多少？", answer_callback=cb)
 
     assert result.terminated_reason == TERM_NO_CLARIFY
     assert len(result.turns) == 1
     assert result.final_turn == 1
     assert result.final_sql == "SELECT 1"
-    assert result.first_ex is False
-    assert result.final_ex is False
+    assert result.first_ex is None  # 运行内核不判 EX
+    assert result.final_ex is None  # 运行内核不判 EX
     assert called["n"] == 0  # 不追问时回调不被调用
     assert gen.clarifications == [None]  # 基线轮无澄清段
 
 
-def test_clarified_turn_repairs_ex(monkeypatch):
+def test_clarified_turn_selects_executable_answer_without_gold(monkeypatch):
     _patch_detect(monkeypatch, _divergent("sales_amount"))
     gen = _RecordingGenerator()
     monkeypatch.setattr(loop_module, "generate_sql", gen)
@@ -102,14 +102,13 @@ def test_clarified_turn_repairs_ex(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "with_freight",
-        gold_result=_result([(100,)]),
     )
 
     assert result.terminated_reason == TERM_CLARIFIED
     assert len(result.turns) == 2
     assert result.final_turn == 2
-    assert result.first_ex is False  # 基线轮错
-    assert result.final_ex is True  # 澄清后轮对
+    assert result.first_ex is None  # 运行内核不判 EX
+    assert result.final_ex is None  # 运行内核不判 EX
     assert result.turns[0].asked_slot is None
     assert result.turns[0].answer is None
     assert result.turns[1].asked_slot == "sales_amount"
@@ -129,13 +128,12 @@ def test_callback_abstain_degrades_to_baseline(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: None,
-        gold_result=_result([(100,)]),
     )
 
     assert result.terminated_reason == TERM_DEGRADED
     assert len(result.turns) == 1  # 弃权不做重生成
     assert result.final_turn == 1
-    assert result.final_ex is False
+    assert result.final_ex is None  # 运行内核不判 EX
 
 
 def test_wrong_slot_simulator_abstains_so_baseline_is_not_overwritten(monkeypatch):
@@ -159,7 +157,7 @@ def test_wrong_slot_simulator_abstains_so_baseline_is_not_overwritten(monkeypatc
     sim = UserSimulator(sample)
 
     result = run_clarification(
-        "销售额是多少？", answer_callback=sim, gold_result=_result([(1,)])
+        "销售额是多少？", answer_callback=sim
     )
 
     assert sim.last_outcome == OUTCOME_WRONG_SLOT
@@ -167,7 +165,7 @@ def test_wrong_slot_simulator_abstains_so_baseline_is_not_overwritten(monkeypatc
     assert len(result.turns) == 1  # 弃权不做重生成
     assert result.final_turn == 1
     assert result.final_sql == "SELECT 1"  # 首轮正确答案未被覆盖
-    assert result.final_ex is True
+    assert result.final_ex is None  # 运行内核不判 EX
     assert all(turn.asked_slot is None for turn in result.turns)
     assert gen.clarifications == [None]  # 仅基线轮，无澄清段注入
 
@@ -181,7 +179,7 @@ def test_callback_exception_degrades(monkeypatch):
     def boom(q):
         raise RuntimeError("user gone")
 
-    result = run_clarification("销售总额是多少？", answer_callback=boom, gold_result=_result([(100,)]))
+    result = run_clarification("销售总额是多少？", answer_callback=boom)
     assert result.terminated_reason == TERM_DEGRADED
     assert len(result.turns) == 1
     assert result.final_turn == 1
@@ -196,7 +194,6 @@ def test_callback_invalid_option_id_degrades(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "not_a_real_option",
-        gold_result=_result([(100,)]),
     )
     assert result.terminated_reason == TERM_DEGRADED
     assert len(result.turns) == 1
@@ -216,13 +213,12 @@ def test_clarification_execution_failure_falls_back_to_baseline(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "with_freight",
-        gold_result=_result([(100,)]),
     )
 
     assert result.terminated_reason == TERM_DEGRADED
     assert len(result.turns) == 2  # 失败的澄清轮仍记录在轨迹里
     assert result.turns[1].execution_ok is False
-    assert result.turns[1].ex is False
+    assert result.turns[1].ex is None
     assert result.final_turn == 1  # 终态回退基线
     assert result.final_sql == "SELECT 1"
 
@@ -237,7 +233,6 @@ def test_max_turns_one_disables_clarification(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: (called.__setitem__("n", called["n"] + 1), "with_freight")[1],
-        gold_result=_result([(100,)]),
         max_turns=1,
     )
 
@@ -275,7 +270,6 @@ def test_generation_exception_recorded_as_failed_turn(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "with_freight",
-        gold_result=_result([(100,)]),
     )
     assert len(result.turns) == 2
     assert result.turns[1].execution_ok is False
@@ -304,12 +298,11 @@ def test_result_is_deterministic(monkeypatch):
     def cb(q):
         return "with_freight"
 
-    gold = _result([(100,)])
-    first = run_clarification("销售总额是多少？", answer_callback=cb, gold_result=gold)
-    second = run_clarification("销售总额是多少？", answer_callback=cb, gold_result=gold)
+    first = run_clarification("销售总额是多少？", answer_callback=cb)
+    second = run_clarification("销售总额是多少？", answer_callback=cb)
 
     assert first.final_sql == second.final_sql == "SELECT 100"
-    assert first.final_ex is second.final_ex is True
+    assert first.final_ex is second.final_ex is None
     assert first.terminated_reason == second.terminated_reason == TERM_CLARIFIED
     assert [t.sql for t in first.turns] == ["SELECT 1", "SELECT 100"]
     assert [t.sql for t in first.turns] == [t.sql for t in second.turns]
@@ -337,12 +330,11 @@ def test_result_serializes_to_json(monkeypatch):
     result = run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "with_freight",
-        gold_result=_result([(100,)]),
     )
     payload = result.to_dict()
     # 可 JSON 序列化，无 datetime / dataclass 残留
     json.dumps(payload)
-    assert payload["version"] == "v1"
+    assert payload["version"] == "v2"
     assert payload["final_turn"] == 2
     assert len(payload["turns"]) == 2
     assert payload["turns"][1]["asked_slot"] == "sales_amount"
@@ -358,7 +350,6 @@ def test_clarification_prompt_uses_only_selected_interpretation(monkeypatch):
     run_clarification(
         "销售总额是多少？",
         answer_callback=lambda q: "goods_only",  # 选不含运费
-        gold_result=_result([(1,)]),
     )
     clar = gen.clarifications[1]
     assert clar is not None
@@ -377,7 +368,7 @@ def test_agent_runtime_does_not_import_clarify_oracle():
     import ast
 
     offenders: list[str] = []
-    for path in AGENT_DIR.glob("*.py"):
+    for path in AGENT_DIR.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

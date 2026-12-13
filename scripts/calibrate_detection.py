@@ -18,8 +18,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlmate.agent.clarify import clarification_protocol_hash
-from sqlmate.agent.detect import DETECTION_VERSION, detect_ambiguity
+from sqlmate.agent.clarify.protocol import clarification_protocol_hash
+from sqlmate.agent.clarify.detect import DETECTION_VERSION, detect_ambiguity
 from sqlmate.evaluation.dataset.dataset import load_samples
 from sqlmate.settings import PROJECT_ROOT, get_settings
 

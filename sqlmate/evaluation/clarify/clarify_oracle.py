@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from ...agent.clarify import (
+from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_SLOTS,
     ClarificationProtocolError,
     ClarificationSlot,

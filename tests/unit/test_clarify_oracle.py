@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sqlmate.agent.clarify import (
+from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_SLOTS,
     ClarificationProtocolError,
     option_ids,

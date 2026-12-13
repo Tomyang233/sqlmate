@@ -21,19 +21,15 @@ from typing import Any, Mapping
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from ..evaluation.adjudication.compare import compare_result_sets
-from ..execution.sandbox import SandboxResult, execute_sql
-from ..llm import create_chat_model
-from .clarify import (
+from sqlmate.evaluation.adjudication.compare import compare_result_sets
+from sqlmate.execution.sandbox import SandboxResult, execute_sql
+from sqlmate.llm import create_chat_model
+from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_SLOTS,
     ClarificationSlot,
     build_question,
 )
-from .generate import (
-    content_to_text,
-    extract_token_usage,
-    generate_sql,
-)
+from sqlmate.agent.generate import content_to_text, extract_token_usage, generate_sql
 
 DETECTION_VERSION = "v1"
 

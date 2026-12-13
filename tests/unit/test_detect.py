@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from sqlmate.agent import detect as detect_module
-from sqlmate.agent.detect import (
+from sqlmate.agent.clarify import detect as detect_module
+from sqlmate.agent.clarify.detect import (
     CLASSIFIER_SYSTEM_PROMPT,
     build_classifier_prompt,
     detect_ambiguity,
