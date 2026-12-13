@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+from ..agent.repair import MAX_REPAIRS
 from ..execution.sandbox import SandboxResult
 from ..llm import create_chat_model
 from ..settings import get_settings
@@ -11,9 +12,9 @@ from .artifacts import RunRecorder
 from .clarify import clarify_eval
 from .dataset.dataset import SPLITS, load_samples
 from .dataset.sampling import FAST_SLICE_SEED, select_fast_slice
-from .records import _apply_clarify_meta, _to_record, item_from_record
+from .records import apply_clarify_meta, to_record, item_from_record
 from .results import EvalItem
-from .single_case import evaluate_one
+from .single_case import evaluate_one, repair_after_clarify
 from .summary import summarize
 
 # 保留已有公共导入；实现与内部调用方均归属各职责模块。
@@ -34,8 +35,11 @@ def evaluate_file(
     fast_seed: int = FAST_SLICE_SEED,
     clarify: bool = False,  # M2 澄清编排；默认关闭保持 M0/M1 单轮行为
     max_turns: int = 2,  # 澄清最大轮次（镜像 clarify_loop.MAX_TURNS），仅 clarify=True 生效
+    repair: bool = False,  # M3 自修复；默认关闭保持单轮行为
+    max_repairs: int = MAX_REPAIRS,
     on_run_created: Callable[[Path], None] | None = None,
 ) -> list[EvalItem]:
+    # G5 已通过：M2+M3 组合不再拒绝，改为在澄清终态后追加有界修复（见 single_case.repair_after_clarify）。
     settings = get_settings()
     if save is None:
         save = settings.save_artifacts
@@ -83,6 +87,8 @@ def evaluate_file(
             fast_seed=fast_seed,
             clarify=clarify,
             max_turns=max_turns,
+            repair=repair,
+            max_repairs=max_repairs,
             settings=settings,
         )
         if resume:
@@ -126,19 +132,36 @@ def evaluate_file(
                     max_turns=max_turns,
                 )
                 # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实
-                _apply_clarify_meta(
+                apply_clarify_meta(
                     result, clarify_eval.clarify_block_meta(clarify_result, simulator)
                 )
+                if repair:
+                    # M2+M3 组合：在澄清终态之后追加 M3 有界修复（只在终态执行失败时触发）。
+                    # 修复轮接在澄清 attempts 之后，final_turn 指向实际采用轮，两者互不覆盖。
+                    result = repair_after_clarify(
+                        result,
+                        sample,
+                        gold_cache,
+                        gold_cache,
+                        model,
+                        customer_unique_id=(
+                            sample.customer_unique_id if sample.scope == "customer" else None
+                        ),
+                        business_semantics=business_semantics,
+                        max_repairs=max_repairs,
+                    )
             else:
                 result = evaluate_one(
                     sample,
                     gold_cache,
                     model,
                     business_semantics=business_semantics,
+                    repair=repair,
+                    max_repairs=max_repairs,
                 )
             results.append(result)
             if recorder is not None:
-                recorder.record_item(_to_record(index, sample, result))
+                recorder.record_item(to_record(index, sample, result))
             mark = "PASS" if result.ex else "FAIL"
             print(
                 f"[{index}/{len(samples)}] {result.id} {mark} "

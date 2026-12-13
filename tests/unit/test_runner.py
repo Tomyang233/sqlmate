@@ -153,6 +153,88 @@ def test_evaluate_file_forwards_business_semantics(monkeypatch, tmp_path):
     assert flags == [True, True]
 
 
+def test_evaluate_file_forwards_repair_to_single_case(monkeypatch, tmp_path):
+    captured: dict = {}
+
+    def fake_evaluate_one(sample, gold_cache, model, **kwargs):
+        captured.update(kwargs)
+        return EvalItem(
+            id=sample.id,
+            question=sample.question,
+            gold_sql=sample.gold_sql,
+            category=sample.category,
+            split=sample.split,
+            predicted_sql="SELECT 1",
+            execution_ok=True,
+            ex=True,
+            latency_s=0.01,
+            raw_output="SELECT 1",
+            result_hash="x",
+        )
+
+    monkeypatch.setattr(runner, "evaluate_one", fake_evaluate_one)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    runner.evaluate_file(path, split="dev", save=False, repair=True, max_repairs=3)
+
+    assert captured["repair"] is True
+    assert captured["max_repairs"] == 3
+
+
+def test_evaluate_file_allows_clarify_repair_combo(monkeypatch, tmp_path):
+    """G5 后放开组合：clarify + repair 同开时在澄清终态后追加 M3 修复。"""
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        "sqlmate.evaluation.clarify.clarify_eval.evaluate_one_clarified",
+        _fake_clarified_factory(captured),
+    )
+
+    repair_calls: list[dict] = []
+
+    def spy(
+        item,
+        sample,
+        gold_cache,
+        pred_cache,
+        model,
+        *,
+        customer_unique_id,
+        business_semantics,
+        max_repairs,
+    ):
+        repair_calls.append(
+            {
+                "id": sample.id,
+                "max_repairs": max_repairs,
+                "business_semantics": business_semantics,
+                "final_turn_before": item.final_turn,
+                "clarify_meta_applied": item.max_turns is not None,
+            }
+        )
+        return item
+
+    monkeypatch.setattr("sqlmate.evaluation.runner.repair_after_clarify", spy)
+
+    results = runner.evaluate_file(
+        path, split="dev", save=False, clarify=True, repair=True, max_repairs=1
+    )
+
+    assert len(results) == 1
+    assert repair_calls == [
+        {
+            "id": "clear_001",
+            "max_repairs": 1,
+            "business_semantics": False,
+            "final_turn_before": 2,
+            # 顺序保证：先写 M2 元数据，再做 M3 修复，两者互不覆盖
+            "clarify_meta_applied": True,
+        }
+    ]
+
+
 def test_evaluate_file_filters_by_split(monkeypatch, tmp_path):
     _patch_pipeline(monkeypatch)
     path = _write_dataset(tmp_path, splits=("dev", "test", "dev"))
@@ -205,6 +287,55 @@ def _sample(gold_sql: str = "SELECT count(*) FROM orders") -> EvalSample:
         gold_sql=gold_sql,
         category="clear",
     )
+
+
+def _generation(sql: str, latency_s: float = 0.01) -> Generation:
+    return Generation(
+        sql=sql,
+        raw=sql,
+        latency_s=latency_s,
+        tokens={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+    )
+
+
+def _patch_repair(
+    monkeypatch,
+    first_sql: str,
+    repair_sqls: list[str],
+    execute_map: dict[str, SandboxResult],
+) -> list[dict]:
+    calls: list[dict] = []
+    remaining = list(repair_sqls)
+    monkeypatch.setattr(
+        single_case,
+        "generate_sql",
+        lambda question, model=None, customer_unique_id=None, business_semantics=False: _generation(
+            first_sql
+        ),
+    )
+
+    def fake_repair(
+        question,
+        model=None,
+        customer_unique_id=None,
+        *,
+        business_semantics=False,
+        failed_sql,
+        error_code,
+        error_message,
+    ):
+        calls.append(
+            {
+                "failed_sql": failed_sql,
+                "error_code": error_code,
+                "error_message": error_message,
+            }
+        )
+        return _generation(remaining.pop(0), 0.02)
+
+    monkeypatch.setattr(single_case, "repair_sql", fake_repair)
+    monkeypatch.setattr(single_case, "execute_sql", lambda sql: execute_map[sql])
+    return calls
 
 
 def test_evaluate_one_forwards_customer_identity(monkeypatch):
@@ -317,6 +448,385 @@ def test_evaluate_one_attributes_execution_error(monkeypatch):
     assert result.attempts[0]["ex"] is False
     assert result.attempts[0]["attempt"] == 1
     assert result.attempts[0]["attribution"]["label"] == "column_not_found"
+
+
+def test_evaluate_one_repair_adopts_executable_sql(monkeypatch):
+    execute_map = {
+        "SELECT count(*) FROM orders": SandboxResult(
+            ok=True, columns=["n"], rows=[(1,)], row_count=1
+        ),
+        "SELECT bad": SandboxResult(
+            ok=False, error_code="column_not_found", error_message='column "bad" does not exist'
+        ),
+    }
+    calls = _patch_repair(
+        monkeypatch, "SELECT bad", ["SELECT count(*) FROM orders"], execute_map
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.execution_ok is True
+    assert result.ex is True
+    assert result.predicted_sql == "SELECT count(*) FROM orders"
+    assert result.final_turn == 2
+    assert len(result.attempts) == 2
+    assert result.attempts[0]["ex"] is False
+    assert result.attempts[0]["error_code"] == "column_not_found"
+    assert result.attempts[1]["ex"] is True
+    assert calls[0]["failed_sql"] == "SELECT bad"
+    assert calls[0]["error_code"] == "column_not_found"
+
+
+def test_evaluate_one_repair_stops_on_repeated_sql_and_falls_back(monkeypatch):
+    execute_map = {
+        "SELECT count(*) FROM orders": SandboxResult(
+            ok=True, columns=["n"], rows=[(1,)], row_count=1
+        ),
+        "SELECT bad": SandboxResult(ok=False, error_code="column_not_found"),
+    }
+    calls = _patch_repair(monkeypatch, "SELECT bad", ["SELECT bad"], execute_map)
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.execution_ok is False
+    assert result.final_turn == 1
+    assert result.predicted_sql == "SELECT bad"
+    assert len(result.attempts) == 2
+    assert result.attempts[1]["error_code"] == "repeated_sql"
+    assert result.attempts[1]["execution_ok"] is False
+    assert len(calls) == 1
+
+
+def test_evaluate_one_repair_stops_at_max_repairs_and_falls_back(monkeypatch):
+    execute_map = {
+        "SELECT count(*) FROM orders": SandboxResult(
+            ok=True, columns=["n"], rows=[(1,)], row_count=1
+        ),
+        "SELECT bad": SandboxResult(ok=False, error_code="column_not_found"),
+        "SELECT bad2": SandboxResult(ok=False, error_code="column_not_found"),
+    }
+    calls = _patch_repair(monkeypatch, "SELECT bad", ["SELECT bad2"], execute_map)
+
+    result = single_case.evaluate_one(
+        _sample(), {}, model=object(), repair=True, max_repairs=1
+    )
+
+    assert result.execution_ok is False
+    assert result.final_turn == 1
+    assert result.predicted_sql == "SELECT bad"
+    assert len(result.attempts) == 2
+    assert result.attempts[1]["error_code"] == "column_not_found"
+    assert len(calls) == 1
+
+
+def test_evaluate_one_repair_stops_on_generation_error_and_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        single_case,
+        "generate_sql",
+        lambda question, model=None, customer_unique_id=None, business_semantics=False: _generation(
+            "SELECT bad"
+        ),
+    )
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(single_case, "repair_sql", boom)
+    monkeypatch.setattr(
+        single_case,
+        "execute_sql",
+        lambda sql: SandboxResult(ok=False, error_code="column_not_found"),
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.execution_ok is False
+    assert result.final_turn == 1
+    assert result.predicted_sql == "SELECT bad"
+    assert len(result.attempts) == 2
+    assert result.attempts[1]["error_code"].startswith("llm_error:")
+    assert "RuntimeError" in result.attempts[1]["error_code"]
+
+
+def test_evaluate_one_repair_does_not_use_ex_for_termination_or_selection(monkeypatch):
+    execute_map = {
+        "SELECT count(*) FROM orders": SandboxResult(
+            ok=True, columns=["n"], rows=[(1,)], row_count=1
+        ),
+        "SELECT count(*) FROM customers": SandboxResult(
+            ok=True, columns=["n"], rows=[(2,)], row_count=1
+        ),
+        "SELECT bad": SandboxResult(ok=False, error_code="column_not_found"),
+    }
+    calls = _patch_repair(
+        monkeypatch, "SELECT bad", ["SELECT count(*) FROM customers"], execute_map
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.execution_ok is True
+    assert result.ex is False
+    assert result.final_turn == 2
+    assert len(result.attempts) == 2
+    assert len(calls) == 1
+
+
+def test_evaluate_one_repair_does_not_trigger_for_non_execution_failures(monkeypatch):
+    repair_calls: list[int] = []
+    monkeypatch.setattr(single_case, "repair_sql", lambda *args, **kwargs: repair_calls.append(1))
+
+    def generate_raises(*args, **kwargs):
+        raise RuntimeError("generation failed")
+
+    monkeypatch.setattr(single_case, "generate_sql", generate_raises)
+    monkeypatch.setattr(
+        single_case,
+        "execute_sql",
+        lambda sql: SandboxResult(
+            ok=True,
+            columns=["n"],
+            rows=[(2,) if "customers" in sql else (1,)],
+            row_count=1,
+        ),
+    )
+    generation_result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+    assert generation_result.failure_type == "generation"
+    assert repair_calls == []
+
+    monkeypatch.setattr(
+        single_case,
+        "generate_sql",
+        lambda question, model=None, customer_unique_id=None, business_semantics=False: _generation(
+            "SELECT count(*) FROM customers"
+        ),
+    )
+    semantic_result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+    assert semantic_result.failure_type == "semantic"
+    assert repair_calls == []
+
+
+# --- M3 repair 轨迹落盘：停止原因 / 错误转移 / 分层成本 ---------------------
+
+
+def _repair_ok_map() -> dict[str, SandboxResult]:
+    return {
+        "SELECT count(*) FROM orders": SandboxResult(
+            ok=True, columns=["n"], rows=[(1,)], row_count=1
+        ),
+        "SELECT bad": SandboxResult(
+            ok=False, error_code="column_not_found", error_message='column "bad" does not exist'
+        ),
+    }
+
+
+def test_evaluate_one_repair_records_recovered_meta_and_error_transition(monkeypatch):
+    calls = _patch_repair(
+        monkeypatch, "SELECT bad", ["SELECT count(*) FROM orders"], _repair_ok_map()
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    repair = result.repair
+    assert repair is not None
+    assert repair["triggered"] is True
+    assert repair["repair_count"] == 1
+    assert repair["stop_reason"] == "recovered"
+    assert repair["initial_error_code"] == "column_not_found"
+    assert repair["recovered"] is True
+    assert repair["ex_repaired"] is True
+    # 错误码转移直接读 attempts：首轮失败 → 修复轮成功（无错误码）
+    assert [a["error_code"] for a in result.attempts] == ["column_not_found", None]
+    assert [a["ex"] for a in result.attempts] == [False, True]
+    assert len(calls) == 1
+
+
+def test_evaluate_one_repair_records_repeated_sql_meta(monkeypatch):
+    _patch_repair(monkeypatch, "SELECT bad", ["SELECT bad"], _repair_ok_map())
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.repair["triggered"] is True
+    assert result.repair["repair_count"] == 1
+    assert result.repair["stop_reason"] == "repeated_sql"
+    assert result.repair["initial_error_code"] == "column_not_found"
+    assert result.repair["recovered"] is False
+    assert result.repair["ex_repaired"] is False
+    assert result.final_turn == 1
+
+
+def test_evaluate_one_repair_records_max_repairs_meta(monkeypatch):
+    execute_map = {
+        **_repair_ok_map(),
+        "SELECT bad2": SandboxResult(ok=False, error_code="table_not_found"),
+    }
+    _patch_repair(monkeypatch, "SELECT bad", ["SELECT bad2"], execute_map)
+
+    result = single_case.evaluate_one(
+        _sample(), {}, model=object(), repair=True, max_repairs=1
+    )
+
+    assert result.repair["triggered"] is True
+    assert result.repair["repair_count"] == 1
+    assert result.repair["stop_reason"] == "max_repairs"
+    assert result.repair["recovered"] is False
+    assert result.final_turn == 1
+    # 首轮错误 → 修复轮错误，转移被 attempts 记录
+    assert [a["error_code"] for a in result.attempts] == [
+        "column_not_found",
+        "table_not_found",
+    ]
+
+
+def test_evaluate_one_repair_records_generation_error_meta(monkeypatch):
+    monkeypatch.setattr(
+        single_case,
+        "generate_sql",
+        lambda question, model=None, customer_unique_id=None, business_semantics=False: _generation(
+            "SELECT bad"
+        ),
+    )
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(single_case, "repair_sql", boom)
+    monkeypatch.setattr(
+        single_case, "execute_sql", lambda sql: SandboxResult(ok=False, error_code="column_not_found")
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.repair["triggered"] is True
+    assert result.repair["repair_count"] == 1
+    assert result.repair["stop_reason"] == "generation_error"
+    assert result.repair["initial_error_code"] == "column_not_found"
+    assert result.repair["recovered"] is False
+    assert result.attempts[1]["error_code"].startswith("llm_error:")
+
+
+def test_evaluate_one_repair_records_multi_round_transition_and_cost(monkeypatch):
+    execute_map = {
+        **_repair_ok_map(),
+        "SELECT bad2": SandboxResult(ok=False, error_code="table_not_found"),
+    }
+    _patch_repair(
+        monkeypatch,
+        "SELECT bad",
+        ["SELECT bad2", "SELECT count(*) FROM orders"],
+        execute_map,
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.repair["stop_reason"] == "recovered"
+    assert result.repair["repair_count"] == 2
+    assert result.final_turn == 3
+    assert [a["error_code"] for a in result.attempts] == [
+        "column_not_found",
+        "table_not_found",
+        None,
+    ]
+    # 分层成本：首轮 + 两轮修复 = 总成本；顶层 latency/tokens 是各轮之和
+    cost = result.repair
+    assert cost["tokens"]["first"] == {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}
+    assert cost["tokens"]["repair"] == {"input_tokens": 2, "output_tokens": 2, "total_tokens": 4}
+    assert cost["tokens"]["total"] == {"input_tokens": 3, "output_tokens": 3, "total_tokens": 6}
+    assert cost["latency_s"]["first"] == pytest.approx(0.01)
+    assert cost["latency_s"]["repair"] == pytest.approx(0.04)
+    assert cost["latency_s"]["total"] == pytest.approx(0.05)
+    assert result.latency_s == pytest.approx(0.05)
+    assert result.tokens == {"input_tokens": 3, "output_tokens": 3, "total_tokens": 6}
+
+
+def test_evaluate_one_repair_not_triggered_when_first_execution_ok(monkeypatch):
+    monkeypatch.setattr(
+        single_case,
+        "generate_sql",
+        lambda question, model=None, customer_unique_id=None, business_semantics=False: _generation(
+            "SELECT count(*) FROM orders"
+        ),
+    )
+    monkeypatch.setattr(
+        single_case,
+        "execute_sql",
+        lambda sql: SandboxResult(ok=True, columns=["n"], rows=[(1,)], row_count=1),
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=True)
+
+    assert result.repair is not None
+    assert result.repair["triggered"] is False
+    assert result.repair["repair_count"] == 0
+    assert result.repair["stop_reason"] == "not_triggered"
+    assert result.repair["recovered"] is False
+    assert len(result.attempts) == 1
+
+
+def test_evaluate_one_repair_disabled_leaves_no_trace(monkeypatch):
+    calls = _patch_repair(
+        monkeypatch, "SELECT bad", ["SELECT count(*) FROM orders"], _repair_ok_map()
+    )
+
+    result = single_case.evaluate_one(_sample(), {}, model=object(), repair=False)
+
+    assert result.repair is None
+    assert result.final_turn == 1
+    assert len(result.attempts) == 1
+    assert calls == []
+
+
+def test_item_from_record_roundtrips_repair_trace_and_total_cost(monkeypatch):
+    execute_map = {
+        **_repair_ok_map(),
+        "SELECT bad2": SandboxResult(ok=False, error_code="table_not_found"),
+    }
+    _patch_repair(
+        monkeypatch,
+        "SELECT bad",
+        ["SELECT bad2", "SELECT count(*) FROM orders"],
+        execute_map,
+    )
+    sample = _sample()
+    item = single_case.evaluate_one(sample, {}, model=object(), repair=True)
+
+    record = records._to_record(1, sample, item)
+    restored = records.item_from_record(record)
+
+    assert record["repair"] == item.repair
+    assert restored.repair == item.repair
+    assert restored.final_turn == item.final_turn == 3
+    assert restored.attempts == item.attempts
+    assert restored.latency_s == item.latency_s
+    assert restored.tokens == item.tokens
+    assert restored.execution_ok is True
+    assert restored.ex is True
+    # 续跑汇总 == 一次性汇总：item_from_record 不得改变任何汇总字段
+    assert summarize([item]) == summarize([restored])
+
+
+def test_evaluate_one_repair_does_not_leak_gold_into_repair_generation(monkeypatch):
+    calls = _patch_repair(
+        monkeypatch, "SELECT bad", ["SELECT count(*) FROM orders"], _repair_ok_map()
+    )
+
+    sample = _sample()
+    result = single_case.evaluate_one(sample, {}, model=object(), repair=True)
+    record = records._to_record(1, sample, result)
+
+    # 修复生成只收到 failed_sql / error_code / error_message，不含 gold / expected_error / 归因
+    assert set(calls[0].keys()) == {"failed_sql", "error_code", "error_message"}
+    assert sample.gold_sql not in calls[0].values()
+    # repair 轨迹块只含协议冻结字段，无 gold / expected_error / compare 原因
+    assert set(record["repair"].keys()) == {
+        "triggered",
+        "repair_count",
+        "stop_reason",
+        "initial_error_code",
+        "recovered",
+        "ex_repaired",
+        "tokens",
+        "latency_s",
+    }
 
 
 def test_evaluate_one_attributes_gold_error(monkeypatch):
@@ -1656,12 +2166,24 @@ def test_item_from_record_clamps_invalid_final_turn():
 def _fake_clarified_factory(captured: dict):
     """替换 clarify_eval.evaluate_one_clarified，返回可控的 (item, result, sim)。"""
 
-    def fake(sample, gold_cache, *, sql_model, fast_model, business_semantics, max_turns):
+    def fake(
+        sample,
+        gold_cache,
+        *,
+        sql_model,
+        fast_model,
+        business_semantics,
+        max_turns,
+        repair=False,
+        max_repairs=None,
+    ):
         captured["sample_ids"] = captured.get("sample_ids", []) + [sample.id]
         captured["business_semantics"] = business_semantics
         captured["max_turns"] = max_turns
         captured["sql_model"] = sql_model
         captured["fast_model"] = fast_model
+        captured["repair"] = repair
+        captured["max_repairs"] = max_repairs
 
         item = EvalItem(
             id=sample.id,

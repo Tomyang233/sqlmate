@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..agent.clarify_loop import MAX_TURNS
+from ..agent.repair import MAX_REPAIRS
 from ..settings import get_settings
 from .dataset.dataset import SPLITS
 from .runner import evaluate_file
@@ -69,6 +70,18 @@ def main(argv: list[str] | None = None) -> int:
         help=f"澄清最大轮次（默认 {MAX_TURNS} = 一轮基线 + 最多一轮澄清）；仅 --clarify 时生效",
     )
     parser.add_argument(
+        "--repair",
+        action="store_true",
+        help="M3 SQL 执行错误修复；默认关闭。修复循环与 attempts 轨迹已接入；"
+        "M3 正式运行固定 --split dev --stage m3 --business-semantics --repair",
+    )
+    parser.add_argument(
+        "--max-repairs",
+        type=int,
+        default=MAX_REPAIRS,
+        help=f"最多修复轮数（默认 {MAX_REPAIRS}）；仅 --repair 时生效",
+    )
+    parser.add_argument(
         "--fast",
         type=int,
         nargs="?",
@@ -86,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--resume 不能与 --no-save 同时使用")
     if args.max_turns < 1:
         parser.error("--max-turns 必须 >= 1")
+    if args.max_repairs < 1:
+        parser.error("--max-repairs 必须 >= 1")
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save
@@ -102,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         business_semantics=args.business_semantics,
         clarify=args.clarify,
         max_turns=args.max_turns,
+        repair=args.repair,
+        max_repairs=args.max_repairs,
         fast=args.fast,
         on_run_created=created.append,
     )

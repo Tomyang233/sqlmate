@@ -53,9 +53,14 @@ class EvalItem:
     asked_slot: str | None = None
     terminated_reason: str | None = None
     max_turns: int | None = None
+    # M3 自修复轨迹摘录：summarize 与续跑共用 item 作为唯一内存事实。
+    # 非修复 run（repair 关闭）为 None；修复 run 始终有值，未触发时 triggered=False。
+    # 含触发/停止原因/首轮错误码/恢复与 EX 修复标记，以及首轮/修复轮/总分层成本；
+    # 错误码转移与 SQL 序列直接读 attempts，不另存一份。
+    repair: dict[str, Any] | None = None
 
 
-def _first_attempt_attribution(item: EvalItem) -> dict[str, Any] | None:
+def first_attempt_attribution(item: EvalItem) -> dict[str, Any] | None:
     """首轮归因是语义分布的唯一来源，不依赖自修复后的终态。"""
     if not item.attempts:
         return item.attribution.to_dict() if item.attribution is not None else None
@@ -63,7 +68,7 @@ def _first_attempt_attribution(item: EvalItem) -> dict[str, Any] | None:
     return attribution if isinstance(attribution, dict) else None
 
 
-def _first_attempt_failure_type(item: EvalItem) -> str | None:
+def first_attempt_failure_type(item: EvalItem) -> str | None:
     if not item.attempts:
         return item.failure_type
     attribution = item.attempts[0].get("attribution")
@@ -73,15 +78,15 @@ def _first_attempt_failure_type(item: EvalItem) -> str | None:
     return str(failure_type) if failure_type else None
 
 
-def _first_attempt_label(item: EvalItem) -> str | None:
-    attribution = _first_attempt_attribution(item)
+def first_attempt_label(item: EvalItem) -> str | None:
+    attribution = first_attempt_attribution(item)
     if attribution is None:
         return None
     label = attribution.get("label")
     return str(label) if label else None
 
 
-def _expected_error_hit(
+def expected_error_hit(
     error_code: str | None, expected_error: str | None
 ) -> bool | None:
     """实际错误码是否命中预期错误码；没有预期错误码时返回 None。"""

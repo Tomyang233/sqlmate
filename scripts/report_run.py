@@ -33,6 +33,11 @@ def _pct(value: float) -> str:
     return f"{value * 100:.2f}%"
 
 
+def _rate_text(value: Any) -> str:
+    """比率渲染；分母为 0 时 summary 写 null，显示为 — 而非 0.00%。"""
+    return _pct(value) if isinstance(value, (int, float)) else "—"
+
+
 def _compact_counts(counts: dict[str, Any]) -> str:
     return "、".join(f"{key} {value}" for key, value in sorted(counts.items())) or "—"
 
@@ -166,6 +171,57 @@ def build_report(run_dir: Path, samples: int) -> str:
                 "",
             ]
         )
+
+    repair = summary.get("repair") or {}
+    if repair.get("enabled"):
+        by_error = repair.get("by_error") or {}
+        rt = repair.get("tokens") or {}
+        rl = repair.get("latency_s") or {}
+        edge = repair.get("edge") or {}
+        lines.extend(
+            [
+                "## 自修复统计",
+                "",
+                "| 指标 | 值 |",
+                "| --- | ---: |",
+                f"| 触发 / 恢复 / EX 修复 / 退化 | "
+                f"{repair.get('triggered', 0)} / {repair.get('recovered', 0)} / "
+                f"{repair.get('ex_repaired', 0)} / {repair.get('regressed', 0)} |",
+                f"| 执行恢复率 / EX 修复率 | "
+                f"{_rate_text(repair.get('execution_recovery_rate'))} / "
+                f"{_rate_text(repair.get('ex_repair_rate'))} |",
+                f"| 停止原因 | {_compact_counts(repair.get('stop_reasons') or {})} |",
+                f"| Edge 触发 / 样本不足 | {edge.get('triggered', 0)} / "
+                f"{'是' if repair.get('insufficient_sample') else '否'} |",
+                f"| tokens（首轮 / 修复轮 / 合计） | "
+                f"{(rt.get('first') or {}).get('total_tokens', 0)} / "
+                f"{(rt.get('repair') or {}).get('total_tokens', 0)} / "
+                f"{(rt.get('total') or {}).get('total_tokens', 0)} |",
+                f"| 延迟（首轮 / 修复轮 / 合计） | "
+                f"{float(rl.get('first') or 0):.2f}s / "
+                f"{float(rl.get('repair') or 0):.2f}s / "
+                f"{float(rl.get('total') or 0):.2f}s |",
+                "",
+            ]
+        )
+        if by_error:
+            lines.extend(
+                [
+                    "### 首轮错误码 × 修复结果",
+                    "",
+                    "| 首轮错误 | 触发 | 恢复 | EX 修复 | 执行恢复率 | EX 修复率 | 停止原因 | 样本不足 |",
+                    "| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
+                ]
+            )
+            for code, row in sorted(by_error.items()):
+                lines.append(
+                    f"| {code} | {row['triggered']} | {row['recovered']} | "
+                    f"{row['ex_repaired']} | {_rate_text(row['execution_recovery_rate'])} | "
+                    f"{_rate_text(row['ex_repair_rate'])} | "
+                    f"{_compact_counts(row.get('stop_reasons') or {})} | "
+                    f"{'是' if row.get('insufficient_sample') else '否'} |"
+                )
+            lines.append("")
 
     lines.extend(["## 失败归因（首轮）", ""])
     attribution = summary.get("attribution") or {}

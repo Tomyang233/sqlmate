@@ -222,7 +222,7 @@ def clarify_result_to_eval_item(
         result_row_count=int(final_attempt.get("row_count") or 0),
         result_truncated=bool(final_attempt.get("truncated")),
         failure_type=final_failure_type,
-        attribution=first_attribution,  # 失败分布取首轮，与 _first_attempt_attribution 一致
+        attribution=first_attribution,  # 失败分布取首轮，与 first_attempt_attribution 一致
         tokens=_sum_tokens(result.turns),
         final_turn=result.final_turn,  # 落盘进 clarify.final_turn，续跑还原时按此选轮
         attempts=attempts,
@@ -244,6 +244,9 @@ def evaluate_one_clarified(
     - ``EvalItem`` 是 4.3.2 交付的转换结果（attempts / 终态均按 final_turn）；
     - ``ClarifyResult`` 与 ``UserSimulator`` 供 4.3.3 落盘 ``clarify`` 元数据块
       （检测、oracle outcome、final_turn、终止原因）读取，4.3.2 不使用。
+
+    M2+M3 组合不在此层实现：runner 在本函数返回后追加 M3 修复，避免
+    clarify 模块反向依赖 single_case（见 tests/unit/test_evaluation_boundaries.py）。
     """
     if sample.gold_sql not in gold_cache:
         gold_cache[sample.gold_sql] = execute_sql(sample.gold_sql)
