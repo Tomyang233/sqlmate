@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from sqlmate.agent.business_semantics import BUSINESS_SEMANTICS
-from sqlmate.agent.repair import (
+from sqlmate.agent.repair.protocol import (
     REPAIR_PROMPT,
     build_repair_context,
     is_sandbox_execution_failure,
@@ -259,3 +259,37 @@ def test_repair_after_clarify_falls_back_to_clarified_turn(monkeypatch):
     assert out.error_code == "column_not_found"
     # 轨迹仍完整：澄清 1 轮 + 重复 SQL 轮
     assert len(out.attempts) == 2
+
+
+def test_repair_adapter_preserves_failed_attempt_attribution_and_generation_error(monkeypatch):
+    sample = EvalSample(id='x', question='q', gold_sql='SELECT 1')
+    calls = []
+
+    def generate(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return Generation(sql='SELECT missing', raw='SELECT missing', latency_s=0.2)
+        raise RuntimeError('offline')
+
+    monkeypatch.setattr(single_case, 'repair_sql', generate)
+    monkeypatch.setattr(single_case, 'execute_sql', lambda sql: SandboxResult(
+        ok=False, error_code='column_not_found', error_message='missing column',
+    ))
+    outcome = single_case._run_repair_loop(
+        sample, object(), None, False, _gold_ok(), {},
+        failed_sql='bad', error_code='syntax_error', error_message='bad syntax', max_repairs=2,
+    )
+    assert outcome.stop_reason == 'generation_error'
+    assert outcome.selected_pred is None
+    assert outcome.repair_count == 2
+    assert outcome.attempts[0]['attribution']['label'] == 'column_not_found'
+    assert outcome.attempts[0]['attribution']['failure_type'] == 'execution'
+    assert outcome.attempts[0]['attribution']['detail'] == 'missing column'
+    assert outcome.attempts[1]['attribution']['detail'] == 'offline'
+    assert outcome.attempts[1]['latency_s'] == 0.0
+    assert calls[1]['failed_sql'] == 'SELECT missing'
+
+
+def test_combined_cost_adds_clarification_and_repair_latency():
+    cost = single_case._combined_cost_block(None, 0.4, [{'latency_s': 0.2, 'tokens': None}])
+    assert cost['latency_s'] == {'first': 0.4, 'repair': 0.2, 'total': 0.6}

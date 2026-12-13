@@ -10,15 +10,15 @@ from dataclasses import replace
 
 import pytest
 
-from sqlmate.agent.clarify import build_question, clarification_protocol_hash
-from sqlmate.agent.clarify_loop import (
+from sqlmate.agent.clarify.protocol import build_question, clarification_protocol_hash
+from sqlmate.agent.clarify.loop import (
     ClarifyResult,
     ClarifyTurn,
     TERM_CLARIFIED,
     TERM_DEGRADED,
     TERM_NO_CLARIFY,
 )
-from sqlmate.agent.detect import DetectionResult
+from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.evaluation.adjudication.attribution import Attribution
 from sqlmate.evaluation.clarify import clarify_eval
 from sqlmate.evaluation.clarify.clarify_eval import (
@@ -341,8 +341,8 @@ def test_clarify_run_meta_enabled_locks_versions_and_hashes():
     assert meta["max_turns"] == 2
     assert meta["protocol_hash"] == clarification_protocol_hash()
     assert meta["intent_mapping_hash"] == intent_mapping_hash()
-    assert meta["loop_version"] == "v1"
-    assert meta["eval_version"] == "v1"
+    assert meta["loop_version"] == "v2"
+    assert meta["eval_version"] == "v2"
     assert meta["simulator_version"] == "v2"
 
 
@@ -415,3 +415,46 @@ def test_adapter_aggregates_observed_usage_only(monkeypatch, first_tokens, secon
     assert [attempt["tokens"] for attempt in item.attempts] == [first_tokens, second_tokens]
     assert item.tokens == expected
     assert item.latency_s == pytest.approx(0.46)
+
+
+@pytest.mark.parametrize('rows,stale_ex,expected_ex', [([(1,)], False, True), ([(2,)], True, False)])
+def test_adapter_scores_actual_execution_not_runtime_ex(monkeypatch, rows, stale_ex, expected_ex):
+    _patch_attribute(monkeypatch)
+    pred = SandboxResult(ok=True, columns=['n'], rows=rows, row_count=1)
+    turn = replace(_turn(1, 'SELECT 1', stale_ex), execution=pred)
+    result = _result([turn], final_turn=1, term=TERM_NO_CLARIFY)
+    item = clarify_result_to_eval_item(
+        _sample(), _gold(), result,
+        execute=lambda sql: pytest.fail('already executed; do not execute again'),
+    )
+    assert item.ex is expected_ex
+    assert item.attempts[0]['ex'] is expected_ex
+    assert (item.failure_type == 'semantic') is (not expected_ex)
+
+
+def test_failed_gold_metadata_and_latency_precision(monkeypatch):
+    _patch_attribute(monkeypatch)
+    turn = replace(_turn(1, 'SELECT 1', None, latency=0.12345), execution=_gold())
+    item = clarify_result_to_eval_item(
+        _sample(), _failed_gold(), _result([turn], 1, TERM_NO_CLARIFY), execute=_fake_execute(),
+    )
+    assert item.gold_row_count == 0
+    assert item.gold_truncated is False
+    assert item.latency_s == 0.123
+    assert item.ex is False
+    assert item.failure_type == 'gold'
+
+
+@pytest.mark.parametrize('scope,expected_identity', [('global', None), ('customer', 'customer-123')])
+def test_clarify_adapter_forwards_only_scoped_identity(monkeypatch, scope, expected_identity):
+    captured = {}
+
+    def run(question, **kwargs):
+        captured.update(kwargs)
+        return _result([replace(_turn(1, 'SELECT 1', None), execution=_gold())], 1, TERM_NO_CLARIFY)
+
+    monkeypatch.setattr(clarify_eval, 'run_clarification', run)
+    sample = replace(_sample(), scope=scope, customer_unique_id='customer-123')
+    clarify_eval.evaluate_one_clarified(sample, {sample.gold_sql: _gold()})
+    assert captured['customer_unique_id'] == expected_identity
+    assert 'gold_result' not in captured

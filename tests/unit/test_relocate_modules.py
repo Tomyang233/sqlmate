@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.relocate_modules import read_moves, rewrite
+from scripts.file_organization.relocate_modules import read_moves, rewrite
 
 
 MAPPING = {"sqlmate.agent.foo": "sqlmate.agent.feature.foo"}
@@ -60,7 +60,7 @@ def test_reject_existing_destination(tmp_path):
 
 
 def test_preview_then_apply(tmp_path, monkeypatch, capsys):
-    from scripts import relocate_modules
+    from scripts.file_organization import relocate_modules
 
     package = tmp_path / 'sqlmate'
     package.mkdir()

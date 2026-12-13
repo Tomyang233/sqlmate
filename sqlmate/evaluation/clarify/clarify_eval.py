@@ -16,13 +16,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Callable
 
-from ...agent.clarify import (
+from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_PROTOCOL_VERSION,
     clarification_protocol_hash,
 )
-from ...agent.clarify_loop import (
+from sqlmate.agent.clarify.loop import (
     MAX_TURNS,
     CLARIFY_LOOP_VERSION,
     ClarifyResult,
@@ -42,7 +43,7 @@ from ..results import EvalItem
 from ..records import build_attempt
 from .user_simulator import USER_SIMULATOR_VERSION, UserSimulator
 
-CLARIFY_EVAL_VERSION = "v1"
+CLARIFY_EVAL_VERSION = "v2"
 
 # attempt 编号从 1 开始，与 turn 编号一致
 _FIRST_ATTEMPT_NO = 1
@@ -78,7 +79,7 @@ def _turn_to_attempt(
     attempt 的 ``error_code`` / ``result_*`` 是该轮真实执行事实；顶层终态直接从
     ``attempts[final_turn-1]`` 读取，结构上保证「顶层 == 实际采用轮」。
     """
-    ex = bool(turn.ex) if turn.ex is not None else False
+    ex = False
 
     if not turn.sql:
         # 生成异常：run_clarification 已记 llm_error，无 SQL 可执行
@@ -101,7 +102,7 @@ def _turn_to_attempt(
         )
         return attempt, attribution, "generation"
 
-    pred = execute(turn.sql)
+    pred = turn.execution if turn.execution is not None else execute(turn.sql)
     attribution: Attribution | None = None
     failure_type: str | None = None
     error_code: str | None = turn.error_code
@@ -131,6 +132,7 @@ def _turn_to_attempt(
         error_message = gold.error_message
     else:
         comparison = compare_result_sets(gold.columns, gold.rows, pred.columns, pred.rows)
+        ex = comparison.equal
         if not comparison.equal:
             failure_type = "semantic"
             attribution = attribute_semantic(
@@ -259,7 +261,6 @@ def evaluate_one_clarified(
     clarify_result = run_clarification(
         sample.question,
         answer_callback=simulator,
-        gold_result=gold,
         sql_model=sql_model,
         fast_model=fast_model,
         business_semantics=business_semantics,
@@ -273,6 +274,11 @@ def evaluate_one_clarified(
         clarify_result,
         execute=lambda sql: _execute_cached(pred_cache, sql),
     )
+    # EX 仅在评测完成后标注，运行节点与选答从不读取它。
+    clarify_result = replace(clarify_result, turns=tuple(
+        replace(turn, ex=bool(attempt["ex"]))
+        for turn, attempt in zip(clarify_result.turns, item.attempts)
+    ))
     return item, clarify_result, simulator
 
 

@@ -19,7 +19,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sqlmate.agent.clarify import CLARIFICATION_SLOTS, clarification_protocol_hash
+from sqlmate.agent.clarify.protocol import (
+    CLARIFICATION_SLOTS,
+    clarification_protocol_hash,
+)
 from sqlmate.evaluation.artifacts import sha256_file
 from sqlmate.evaluation.clarify.user_simulator import OUTCOME_MATCHED
 from sqlmate.evaluation.dataset.dataset import EvalSample, load_samples

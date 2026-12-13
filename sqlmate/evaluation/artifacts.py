@@ -32,7 +32,7 @@ from ..agent.business_semantics import (
     business_semantics_hash,
 )
 from ..agent.generate import SYSTEM_PROMPT
-from ..agent.repair import (
+from sqlmate.agent.repair.protocol import (
     MAX_REPAIRS,
     REPAIR_LOOP_VERSION,
     repair_prompt_hash,

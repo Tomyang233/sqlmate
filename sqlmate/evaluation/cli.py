@@ -18,8 +18,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..agent.clarify_loop import MAX_TURNS
-from ..agent.repair import MAX_REPAIRS
+from sqlmate.agent.clarify.loop import MAX_TURNS
+from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from ..settings import get_settings
 from .dataset.dataset import SPLITS
 from .runner import evaluate_file

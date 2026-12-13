@@ -132,7 +132,7 @@ def generate_sql(
 
     customer_unique_id 非空时注入当前登录用户身份，用于 scope=customer 样本；
     business_semantics 为 True 时在 user prompt 中追加统一业务口径（A1 实验组）；
-    clarification 为单个选项解释，只用于 M2 候选生成，默认 None 时 prompt 与 M0/M1 逐字一致；
+    clarification 为候选选项解释或当前澄清节点的隔离上下文，默认 None 时 prompt 与 M0/M1 逐字一致；
     repair_context 为 M3 失败回灌段，仅追加在原问题之后，不改变已有上下文。
     """
     if model is None:

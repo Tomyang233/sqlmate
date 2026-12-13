@@ -1,12 +1,13 @@
 """单轮单题评测：生成、沙箱执行、EX 裁决与语义归因。"""
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ..agent.generate import Generation, generate_sql
-from ..agent.repair import MAX_REPAIRS, repair_sql
+from sqlmate.agent.repair.protocol import MAX_REPAIRS, repair_sql
+from sqlmate.agent.repair.loop import run_repair
+from ..agent.turn import run_turn
 from ..execution.sandbox import SandboxResult, execute_sql
 from .adjudication.attribution import Attribution, attribute_semantic
 from .adjudication.compare import compare_result_sets
@@ -131,146 +132,62 @@ def _run_repair_loop(
     max_repairs: int,
     start_attempt_no: int = 2,
 ) -> RepairOutcome:
-    """对一次沙箱执行失败做有界修复；只按执行状态停止和选答。
-
-    ``start_attempt_no`` 让组合路径（M2 澄清后接 M3）能把修复轮接在既有 attempts 之后。
-    """
+    """评测适配：运行内核完成选答后，再计算 EX 与归因。"""
+    result = run_repair(
+        sample.question, model, customer_unique_id,
+        business_semantics=business_semantics,
+        failed_sql=failed_sql, error_code=error_code, error_message=error_message,
+        max_repairs=max_repairs, start_attempt_no=start_attempt_no,
+        generate=repair_sql,
+        execute=lambda sql: _cached_execute(gold_cache, sql),
+    )
     attempts: list[dict[str, Any]] = []
-    last_sql = failed_sql
-    last_error_code = error_code
-    last_error_message = error_message
-    selected_generation: Generation | None = None
-    selected_pred: SandboxResult | None = None
     selected_ex = False
-    selected_compare_reason: str | None = None
-    selected_attribution: Attribution | None = None
-    stop_reason = "max_repairs"
-    repair_count = 0
-
-    for repair_index in range(max(0, max_repairs)):
-        repair_count += 1
-        attempt_no = start_attempt_no + repair_index
-        try:
-            generation = repair_sql(
-                sample.question,
-                model,
-                customer_unique_id,
-                business_semantics=business_semantics,
-                failed_sql=last_sql,
-                error_code=last_error_code,
-                error_message=last_error_message,
-            )
-        except Exception as exc:
-            label = f"llm_error: {type(exc).__name__}"
-            attribution = Attribution(
-                label=label,
-                failure_type="generation",
-                source="llm",
-                detail=str(exc),
-            )
-            attempts.append(
-                build_attempt(
-                    attempt_no,
-                    "",
-                    "",
-                    None,
-                    False,
-                    0.0,
-                    error_code=label,
-                    error_message=str(exc),
-                    attribution=attribution,
-                )
-            )
-            stop_reason = "generation_error"
-            break
-
-        if generation.sql == last_sql:
-            attribution = Attribution(
-                label="repeated_sql",
-                failure_type="generation",
-                source="rule",
-                detail="修复 SQL 与上一失败轮相同",
-            )
-            attempts.append(
-                build_attempt(
-                    attempt_no,
-                    generation.sql,
-                    generation.raw,
-                    None,
-                    False,
-                    generation.latency_s,
-                    error_code="repeated_sql",
-                    error_message="repeated SQL",
-                    tokens=generation.tokens,
-                    attribution=attribution,
-                )
-            )
-            stop_reason = "repeated_sql"
-            break
-
-        pred = _cached_execute(gold_cache, generation.sql)
+    selected_compare_reason = None
+    selected_attribution = None
+    for turn in result.attempts:
+        generation, pred = turn.generation, turn.execution
         ex = False
-        compare_reason: str | None = None
-        attribution: Attribution | None = None
-        if pred.ok:
-            if gold.ok:
-                comparison = compare_result_sets(
-                    gold.columns, gold.rows, pred.columns, pred.rows
-                )
-                ex = comparison.equal
-                compare_reason = comparison.reason
-                if not ex:
-                    attribution = attribute_semantic(
-                        sample,
-                        generation.sql,
-                        pred_result=pred,
-                        compare_reason=compare_reason,
-                        execute=lambda sql: _cached_execute(gold_cache, sql),
-                    )
-        else:
-            attribution = _repair_attempt_attribution(pred)
-        attempts.append(
-            build_attempt(
-                attempt_no,
-                generation.sql,
-                generation.raw,
-                pred,
-                ex,
-                generation.latency_s,
-                tokens=generation.tokens,
-                attribution=attribution,
+        comparison_reason = None
+        attribution = None
+        if pred is None:
+            attribution = Attribution(
+                label=turn.error_code or "generation_error", failure_type="generation",
+                source="rule" if turn.error_code == "repeated_sql" else "llm",
+                detail="修复 SQL 与上一失败轮相同" if turn.error_code == "repeated_sql" else (turn.error_message or ""),
             )
-        )
-        if pred.ok:
-            selected_generation = generation
-            selected_pred = pred
+        elif not pred.ok:
+            attribution = _repair_attempt_attribution(pred)
+        elif gold.ok and generation is not None:
+            comparison = compare_result_sets(gold.columns, gold.rows, pred.columns, pred.rows)
+            ex, comparison_reason = comparison.equal, comparison.reason
+            if not ex:
+                attribution = attribute_semantic(
+                    sample, generation.sql, pred_result=pred,
+                    compare_reason=comparison_reason,
+                    execute=lambda sql: _cached_execute(gold_cache, sql),
+                )
+        attempts.append(build_attempt(
+            turn.number, generation.sql if generation else "", generation.raw if generation else "",
+            pred, ex, generation.latency_s if generation else 0.0,
+            error_code=turn.error_code, error_message=turn.error_message,
+            tokens=generation.tokens if generation else None, attribution=attribution,
+        ))
+        if turn is result.selected:
             selected_ex = ex
-            selected_compare_reason = compare_reason
+            selected_compare_reason = comparison_reason
             selected_attribution = attribution
-            stop_reason = "recovered"
-            break
-        last_sql = generation.sql
-        last_error_code = pred.error_code
-        last_error_message = pred.error_message
-
-    selected_index = 1
-    if selected_generation is not None:
-        selected_index = next(
-            index
-            for index, attempt in enumerate(attempts, start=start_attempt_no)
-            if attempt.get("sql") == selected_generation.sql
-            and attempt.get("raw_output") == selected_generation.raw
-        )
+    selected = result.selected
     return RepairOutcome(
         attempts=attempts,
-        selected_index=selected_index,
-        selected_generation=selected_generation,
-        selected_pred=selected_pred,
+        selected_index=selected.number if selected else 1,
+        selected_generation=selected.generation if selected else None,
+        selected_pred=selected.execution if selected else None,
         selected_ex=selected_ex,
         selected_compare_reason=selected_compare_reason,
         selected_attribution=selected_attribution,
-        stop_reason=stop_reason,
-        repair_count=repair_count,
+        stop_reason=result.stop_reason,
+        repair_count=len(result.attempts),
     )
 
 
@@ -441,23 +358,23 @@ def evaluate_one(
     attribution: Attribution | None = None
     failure_type: str | None = None
 
-    started = time.perf_counter()
-    try:
-        identity = sample.customer_unique_id if sample.scope == "customer" else None
-        generation = generate_sql(
-            question,
-            model,
-            customer_unique_id=identity,
+    identity = sample.customer_unique_id if sample.scope == "customer" else None
+    runtime = run_turn(
+        lambda: generate_sql(
+            question, model, customer_unique_id=identity,
             business_semantics=business_semantics,
-        )
-    except Exception as exc:
-        latency = time.perf_counter() - started
-        label = f"llm_error: {type(exc).__name__}"
+        ),
+        execute=execute_sql,
+    )
+    generation = runtime.generation
+    if generation is None:
+        latency = runtime.latency_s
+        label = runtime.error_code or "llm_error"
         attribution = Attribution(
             label=label,
             failure_type="generation",
             source="llm",
-            detail=str(exc),
+            detail=runtime.error_message or "",
         )
         attempt = build_attempt(
             1,
@@ -467,13 +384,13 @@ def evaluate_one(
             False,
             latency,
             error_code=label,
-            error_message=str(exc),
+            error_message=runtime.error_message,
             attribution=attribution,
         )
         return EvalItem(
             **common,
             error_code=label,
-            error_message=str(exc),
+            error_message=runtime.error_message,
             latency_s=latency,
             failure_type="generation",
             attribution=attribution,
@@ -481,7 +398,8 @@ def evaluate_one(
             repair=_not_triggered_repair_meta([attempt]) if repair else None,
         )
 
-    pred = execute_sql(generation.sql)
+    pred = runtime.execution
+    assert pred is not None
 
     if not pred.ok:
         attribution = Attribution(

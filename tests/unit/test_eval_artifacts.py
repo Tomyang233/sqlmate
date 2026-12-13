@@ -6,8 +6,8 @@ from sqlmate.agent.business_semantics import (
     BUSINESS_SEMANTICS_VERSION,
     business_semantics_hash,
 )
-from sqlmate.agent.clarify import clarification_protocol_hash
-from sqlmate.agent.repair import REPAIR_LOOP_VERSION, repair_prompt_hash
+from sqlmate.agent.clarify.protocol import clarification_protocol_hash
+from sqlmate.agent.repair.protocol import REPAIR_LOOP_VERSION, repair_prompt_hash
 from sqlmate.evaluation.artifacts import RunRecorder, result_hash
 from sqlmate.evaluation.clarify.clarify_oracle import intent_mapping_hash
 from sqlmate.evaluation.dataset.dataset import EvalSample
@@ -570,8 +570,8 @@ def test_run_meta_clarify_enabled_locks_versions_and_hashes(tmp_path):
     assert clarify["intent_mapping_hash"] == intent_mapping_hash()
     assert clarify["protocol_version"]
     assert clarify["intent_mapping_version"]
-    assert clarify["loop_version"] == "v1"
-    assert clarify["eval_version"] == "v1"
+    assert clarify["loop_version"] == "v2"
+    assert clarify["eval_version"] == "v2"
     assert clarify["simulator_version"] == "v2"
 
 

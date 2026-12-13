@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlmate.agent.clarify import build_question
+from sqlmate.agent.clarify.protocol import build_question
 from sqlmate.evaluation.clarify.clarify_oracle import resolve_intent_option
 from sqlmate.evaluation.dataset.dataset import Ambiguity, EvalSample
 from sqlmate.evaluation.clarify.user_simulator import (

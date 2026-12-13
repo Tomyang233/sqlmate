@@ -15,22 +15,23 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from ..evaluation.adjudication.compare import compare_result_sets
-from ..execution.sandbox import SandboxResult, execute_sql
-from .clarify import (
+from sqlmate.execution.sandbox import SandboxResult, execute_sql
+from sqlmate.agent.clarify.protocol import (
     ClarificationOption,
     ClarificationQuestion,
     ClarificationSlot,
     build_question,
 )
-from .detect import DetectionResult, detect_ambiguity
-from .generate import Generation, generate_sql
+from sqlmate.agent.clarify.context import ClarificationContext
+from sqlmate.agent.state import AgentPhase, AgentState
+from sqlmate.agent.clarify.detect import DetectionResult, detect_ambiguity
+from sqlmate.agent.generate import generate_sql
+from sqlmate.agent.turn import run_turn
 
-CLARIFY_LOOP_VERSION = "v1"
+CLARIFY_LOOP_VERSION = "v2"
 MAX_TURNS = 2  # 一轮基线生成 + 最多一轮澄清后重生成
 
 # 终止原因
@@ -52,10 +53,11 @@ class ClarifyTurn:
     answer: str | None  # 用户选的 option_id；未追问为 None
     sql: str
     execution_ok: bool
-    ex: bool | None  # None 表示未提供 gold 或 gold 失败，无法判定
+    ex: bool | None  # 运行时恒为 None；仅供评测适配层事后标注
     error_code: str | None
     latency_s: float
     tokens: dict[str, int] | None
+    execution: SandboxResult | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -86,6 +88,7 @@ class ClarifyResult:
     business_semantics: bool
     max_turns: int
     terminated_reason: str
+    state_history: tuple[AgentPhase, ...] = ()
 
     @property
     def final_sql(self) -> str:
@@ -118,6 +121,7 @@ class ClarifyResult:
             "business_semantics": self.business_semantics,
             "max_turns": self.max_turns,
             "terminated_reason": self.terminated_reason,
+            "state_history": [phase.value for phase in self.state_history],
         }
 
 
@@ -125,7 +129,6 @@ def run_clarification(
     question: str,
     *,
     answer_callback: AnswerCallback,
-    gold_result: SandboxResult | None = None,
     sql_model: Any | None = None,
     fast_model: Any | None = None,
     business_semantics: bool = True,
@@ -135,12 +138,13 @@ def run_clarification(
     """跑一轮澄清编排：先检测，命中则追问并重生成，否则走基线。
 
     ``answer_callback`` 接收协议问题，返回选项 id；返回 None / 抛异常 / 返回
-    非法 id 都视为弃权，保守降级为不追问。``gold_result`` 仅用于判 EX，
-    为 None 时所有轮次 ``ex`` 为 None（调用方负责判分）。
+    非法 id 都视为弃权，保守降级为不追问。运行内核不接收 gold，EX 由评测适配层填充。
     """
     if max_turns < 1:
         raise ValueError("max_turns 必须 >= 1")
 
+    state = AgentState()
+    state.transition(AgentPhase.DETECTING)
     turns: list[ClarifyTurn] = []
 
     # 1. 检测歧义；任何异常降级为不追问（detection=None）
@@ -169,7 +173,7 @@ def run_clarification(
         clarification=None,
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
-        gold_result=gold_result,
+        state=state,
     )
     turns.append(base_turn)
     final_turn = 1
@@ -183,6 +187,7 @@ def run_clarification(
             business_semantics=business_semantics,
             max_turns=max_turns,
             terminated_reason=TERM_NO_CLARIFY,
+            state_history=state.finish(),
         )
 
     # 3. 达到轮次上限（如 max_turns=1 的消融）→ 不澄清
@@ -195,8 +200,10 @@ def run_clarification(
             business_semantics=business_semantics,
             max_turns=max_turns,
             terminated_reason=TERM_MAX_TURNS,
+            state_history=state.finish(),
         )
 
+    state.transition(AgentPhase.CLARIFYING)
     slot = detection.slot
     if slot is None:
         # should_clarify 为 True 时 slot 必有值；防御性兜底
@@ -208,6 +215,7 @@ def run_clarification(
             business_semantics=business_semantics,
             max_turns=max_turns,
             terminated_reason=TERM_DEGRADED,
+            state_history=state.finish(),
         )
 
     question_obj = build_question(slot)
@@ -233,13 +241,11 @@ def run_clarification(
             business_semantics=business_semantics,
             max_turns=max_turns,
             terminated_reason=TERM_DEGRADED,
+            state_history=state.finish(),
         )
 
     # 4. 澄清后重生成（turn 2）
-    clarification = (
-        f"{selected.interpretation}。"
-        "只按该口径解释问题，输出列与问题要求保持一致，不要额外增加列。"
-    )
+    clarification = ClarificationContext(slot, selected.id).to_prompt()
     clar_turn = _generate_turn(
         turn_no=2,
         question=question,
@@ -250,7 +256,7 @@ def run_clarification(
         clarification=clarification,
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
-        gold_result=gold_result,
+        state=state,
     )
     turns.append(clar_turn)
 
@@ -270,6 +276,7 @@ def run_clarification(
         business_semantics=business_semantics,
         max_turns=max_turns,
         terminated_reason=terminated,
+        state_history=state.finish(),
     )
 
 
@@ -284,57 +291,22 @@ def _generate_turn(
     clarification: str | None,
     business_semantics: bool,
     customer_unique_id: str | None,
-    gold_result: SandboxResult | None,
+    state: AgentState,
 ) -> ClarifyTurn:
-    """生成一轮 SQL、执行并判 EX；生成异常记为 llm_error 轮。"""
-    started = time.perf_counter()
-    try:
-        generation: Generation = generate_sql(
-            question,
-            model,
-            customer_unique_id=customer_unique_id,
-            business_semantics=business_semantics,
-            clarification=clarification,
-        )
-    except Exception as exc:  # 生成调用失败不阻断，记为失败轮
-        latency = time.perf_counter() - started
-        return ClarifyTurn(
-            turn=turn_no,
-            asked_slot=asked_slot,
-            options=options,
-            answer=answer,
-            sql="",
-            execution_ok=False,
-            ex=_judge_ex(_failed_placeholder(), gold_result),
-            error_code=f"llm_error: {type(exc).__name__}",
-            latency_s=latency,
-            tokens=None,
-        )
-
-    pred = execute_sql(generation.sql)
-    return ClarifyTurn(
-        turn=turn_no,
-        asked_slot=asked_slot,
-        options=options,
-        answer=answer,
-        sql=generation.sql,
-        execution_ok=pred.ok,
-        ex=_judge_ex(pred, gold_result),
-        error_code=None if pred.ok else pred.error_code,
-        latency_s=generation.latency_s,
-        tokens=generation.tokens,
+    """生成并执行一轮；EX 由评测适配层计算，生成异常记为 llm_error。"""
+    runtime = run_turn(
+        lambda: generate_sql(
+            question, model, customer_unique_id=customer_unique_id,
+            business_semantics=business_semantics, clarification=clarification,
+        ),
+        execute=execute_sql, state=state,
     )
-
-
-def _judge_ex(pred: SandboxResult, gold: SandboxResult | None) -> bool | None:
-    """判 EX；gold 缺失或失败时返回 None（上层处理 gold_error）。"""
-    if gold is None or not gold.ok:
-        return None
-    if not pred.ok:
-        return False
-    return compare_result_sets(gold.columns, gold.rows, pred.columns, pred.rows).equal
-
-
-def _failed_placeholder() -> SandboxResult:
-    """生成异常时构造一个失败占位结果，仅用于判 EX（必为 False/None）。"""
-    return SandboxResult(ok=False, error_code="llm_error", error_message="")
+    generation, pred = runtime.generation, runtime.execution
+    return ClarifyTurn(
+        turn=turn_no, asked_slot=asked_slot, options=options, answer=answer,
+        sql=generation.sql if generation else "",
+        execution_ok=pred.ok if pred is not None else False,
+        ex=None, execution=pred, error_code=runtime.error_code,
+        latency_s=runtime.latency_s,
+        tokens=generation.tokens if generation else None,
+    )

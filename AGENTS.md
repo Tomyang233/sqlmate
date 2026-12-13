@@ -60,6 +60,7 @@ uv run python -m sqlmate.evaluation.cli     # smoke 评测（10 条）
 | 确认当前进度、下一步或已知问题 | [当前状态](docs/status.md) |
 | 引用或维护阶段任务、编号与验收门 | [阶段计划](docs/plan.md) |
 | 定位模块、新增或移动文件、拆分目录 | [架构：目录、结构拆分与目录归类、调用链](docs/architecture.md) |
+| 按标题读取文档、拆分文档并记录、使用模块搬迁工具 | [文件整理脚本](scripts/file_organization/README.md) |
 | 安装或同步依赖 | [D2：uv 环境](docs/decisions/d2.md) |
 | 验证模型连通性 | [D5：模型接入](docs/decisions/d5.md) |
 | 在已有授权和权限内修改配置 | [D7：配置文件保护与修改步骤](docs/decisions/d7.md) |
