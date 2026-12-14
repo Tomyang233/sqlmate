@@ -134,31 +134,38 @@ def run_clarification(
     business_semantics: bool = True,
     customer_unique_id: str | None = None,
     max_turns: int = MAX_TURNS,
+    detection: DetectionResult | None = None,
+    on_phase: Callable[[AgentPhase], None] | None = None,
 ) -> ClarifyResult:
     """跑一轮澄清编排：先检测，命中则追问并重生成，否则走基线。
 
     ``answer_callback`` 接收协议问题，返回选项 id；返回 None / 抛异常 / 返回
     非法 id 都视为弃权，保守降级为不追问。运行内核不接收 gold，EX 由评测适配层填充。
+
+    ``detection`` 非 None 时跳过检测并复用调用方已有的检测结论：服务层（阶段 6）
+    在用户作答后的第二个请求里续跑同一轮澄清，避免重跑检测导致槽位漂移；
+    默认 None 时行为与评测链路完全一致。
+    ``on_phase`` 在每次状态转移后回调，供服务层推送 SSE 进度，不参与选答路由。
     """
     if max_turns < 1:
         raise ValueError("max_turns 必须 >= 1")
 
-    state = AgentState()
-    state.transition(AgentPhase.DETECTING)
+    state = AgentState(on_transition=on_phase)
     turns: list[ClarifyTurn] = []
 
     # 1. 检测歧义；任何异常降级为不追问（detection=None）
-    detection: DetectionResult | None
-    try:
-        detection = detect_ambiguity(
-            question,
-            classifier=fast_model,
-            sql_model=sql_model,
-            business_semantics=business_semantics,
-            customer_unique_id=customer_unique_id,
-        )
-    except Exception:
-        detection = None
+    if detection is None:
+        state.transition(AgentPhase.DETECTING)
+        try:
+            detection = detect_ambiguity(
+                question,
+                classifier=fast_model,
+                sql_model=sql_model,
+                business_semantics=business_semantics,
+                customer_unique_id=customer_unique_id,
+            )
+        except Exception:
+            detection = None
 
     should_clarify = detection is not None and detection.should_clarify
 

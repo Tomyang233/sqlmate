@@ -31,13 +31,34 @@ from sqlmate.agent.clarify.protocol import (
 )
 from sqlmate.agent.generate import content_to_text, extract_token_usage, generate_sql
 
-DETECTION_VERSION = "v1"
+DETECTION_VERSION = "v2"
 
 _SLOT_CUES: dict[ClarificationSlot, tuple[str, ...]] = {
     "time_range": ("最近", "近一个月", "近 30", "过去", "本月", "这周", "上个月"),
     "sales_amount": ("销售额", "金额", "总额", "营收", "收入", "交易额", "客单"),
-    "amount_basis": ("销售额", "金额", "总额", "营收", "收入", "交易额", "客单"),
-    "aggregation_grain": ("平均", "每单", "每笔", "人均", "客单", "评分", "分期"),
+    "amount_basis": (
+        "销售额",
+        "金额",
+        "总额",
+        "营收",
+        "收入",
+        "交易额",
+        "交易金额",
+        "成交金额",
+        "客单",
+    ),
+    "aggregation_grain": (
+        "每单",
+        "每笔",
+        "人均",
+        "客单",
+        "评分",
+        "分期",
+        "运费",
+        "订单",
+        "支付",
+        "评价",
+    ),
     "null_policy": (),
     "sales_volume": ("销量", "卖", "件数", "多少件", "订单数", "多少笔", "最多", "最好"),
 }
@@ -46,13 +67,37 @@ _EXPLICIT_RESOLUTION: dict[ClarificationSlot, tuple[str, ...]] = {
     "time_range": ("滚动", "自然月", "日历月"),
     "sales_amount": ("含运费", "不含运费", "加运费", "运费"),
     "amount_basis": ("支付金额", "支付总额", "payment_value", "商品价格", "item_price"),
-    "aggregation_grain": ("按订单", "按明细", "按记录", "逐条", "逐行", "每笔订单", "每单"),
-    "null_policy": ("排除空", "排除 null", "归为 unknown", "单独成组", "有品类名"),
+    "aggregation_grain": (
+        "按订单",
+        "按明细",
+        "按记录",
+        "逐条",
+        "逐行",
+        "每笔订单",
+        "每单",
+        "多少笔",
+        "订单数",
+    ),
+    "null_policy": (
+        "排除空",
+        "排除 null",
+        "非空",
+        "不为 null",
+        "非 null",
+        "归为 unknown",
+        "归入 unknown",
+        "归入unknown",
+        "unknown",
+        "单独成组",
+        "按其他类型处理",
+        "有品类名",
+    ),
     "sales_volume": (
         "商品件数",
         "件数",
         "订单数",
         "多少个订单",
+        "多少笔",
         "订单有多少",
         "商品金额",
         "按订单去重",
@@ -62,6 +107,7 @@ _EXPLICIT_RESOLUTION: dict[ClarificationSlot, tuple[str, ...]] = {
 CLASSIFIER_SYSTEM_PROMPT = """你是 Text-to-SQL 系统的歧义检测器。根据示例判断问题应命中哪个槽位，或 abstain。
 槽位：time_range、sales_amount、amount_basis、aggregation_grain、null_policy、sales_volume。
 只有当问题确实没有给出该维度口径、且不同解释会得到不同结果时才选槽位；问题已明确则 abstain。
+优先选择问题尚未明确口径的维度；如果首选维度在问题里已经明确，改选另一个未明确且会改变结果的维度。
 
 示例：
 问题：过去一个月里下单的用户有多少？
@@ -88,9 +134,72 @@ CLASSIFIER_SYSTEM_PROMPT = """你是 Text-to-SQL 系统的歧义检测器。根�
 {"slot":"aggregation_grain"}
 问题：用信用卡付过款的订单有多少？
 {"slot":"abstain"}
+问题：把我每笔订单的交易金额列出来。
+{"slot":"amount_basis"}
+问题：平台上商品运费的平均水平是多少？
+{"slot":"aggregation_grain"}
+问题：平均分期数是多少？
+{"slot":"aggregation_grain"}
 
 只输出一行 JSON：{"slot":"<槽位名>"} 或 {"slot":"abstain"}。
 """
+
+# 首轮命中的槽位已被问题显式明确时，再给分类器一次机会改选其它未明确维度；
+# 只重试一次，避免把显式问题拉回追问。
+CLASSIFIER_RETRY_PROMPT = """你是 Text-to-SQL 系统的歧义检测器。用户问题已经明确「{slot}」维度的口径，不能再追问该维度。
+槽位：time_range、sales_amount、amount_basis、aggregation_grain、null_policy、sales_volume。
+请判断是否还存在其它未明确、且不同解释会得到不同结果的维度；没有就 abstain。
+只能选择「{slot}」以外的槽位。
+提示：
+- 「每笔 / 每单 / 先按订单汇总 / 按明细」说明聚合粒度已明确，不要再选 aggregation_grain；
+  此时若金额来源未说明（商品价格还是支付金额），应改选 amount_basis。
+- 「非空 / 排除空值 / 归为 unknown / 按其他类型处理」说明 NULL 口径已明确。
+只输出一行 JSON：{{"slot":"<槽位名>"}} 或 {{"slot":"abstain"}}。
+"""
+
+# 候选 SQL 必须落实所选口径，否则两个选项会生成同一条 SQL，分歧检测失效。
+# 指令按 option_id 逐项下发，**不能把同槽位所有选项的口径都塞进每个候选 prompt**，
+# 否则模型会忽略当前选项、退回同一个默认口径。
+_CANDIDATE_INSTRUCTIONS: dict[ClarificationSlot, dict[str, str]] = {
+    "time_range": {
+        "rolling_30d": "时间下界用锚点向前 interval '30 days'，不要用自然月边界。",
+        "calendar_month": (
+            "时间下界用 date_trunc('month', 锚点) 或当月 1 日零点，不要用固定的 30 天；"
+            "题目给了截止时点时以它为锚点，不要改用数据中的最大值。"
+        ),
+    },
+    "aggregation_grain": {
+        "row_level": "直接在明细行上聚合，不要先按 order_id 汇总。",
+        "order_first": (
+            "必须用 CTE 或子查询先按 order_id 汇总，再在外层对订单等权统计。"
+        ),
+    },
+    "amount_basis": {
+        "item_price": (
+            "金额取 order_items.price；订单范围保持不变，用 LEFT JOIN 保留没有商品明细的订单，"
+            "只改变金额来源。禁止改用 payment_value 或累加 freight_value。"
+        ),
+        "payment_value": (
+            "金额取 order_payments.payment_value；订单范围保持不变，用 LEFT JOIN 保留没有支付记录的订单，"
+            "只改变金额来源。禁止改用 order_items.price 或累加 freight_value。"
+        ),
+    },
+    "sales_amount": {
+        "goods_only": "金额只累计 order_items.price，不加 freight_value。",
+        "with_freight": "金额累计 order_items.price 与 freight_value。",
+    },
+    "sales_volume": {
+        "units": "销量用 COUNT(*) 统计商品明细行数。",
+        "order_count": "销量用 COUNT(DISTINCT order_id) 统计订单数。",
+        "revenue": "销量用 SUM(order_items.price) 统计商品金额。",
+    },
+    "null_policy": {
+        "exclude_null": "分组前用 WHERE ... IS NOT NULL 排除空值。",
+        "include_unknown": "用 COALESCE(..., 'unknown') 把空值单独归组。",
+    },
+}
+
+
 
 
 @dataclass(frozen=True)
@@ -217,19 +326,56 @@ def detect_ambiguity(
     raw = content_to_text(response.content)
     _merge_tokens(tokens, extract_token_usage(response))
 
+    calls = 1
     slot, reason = parse_slot_decision(raw)
-    if slot is not None:
-        if _explicitly_resolved(slot, question):
+    if slot is not None and _explicitly_resolved(slot, question):
+        # 首选槽位已被问题显式明确：再问一次，只接受其它未明确且受支持的槽位。
+        first_slot = slot
+        try:
+            retry_started = time.perf_counter()
+            retry_response = classifier.invoke(
+                [
+                    SystemMessage(
+                        content=CLASSIFIER_RETRY_PROMPT.format(slot=first_slot)
+                    ),
+                    HumanMessage(content=build_classifier_prompt(question)),
+                ]
+            )
+            classifier_latency += time.perf_counter() - retry_started
+        except Exception as exc:
+            return DetectionResult(
+                slot=None,
+                reason=f"classifier_retry_error: {type(exc).__name__}",
+                classifier_raw=raw,
+                classifier_latency_s=classifier_latency,
+                calls=calls + 1,
+                latency_s=time.perf_counter() - started,
+                tokens=tokens,
+            )
+
+        calls += 1
+        _merge_tokens(tokens, extract_token_usage(retry_response))
+        retry_raw = content_to_text(retry_response.content)
+        retry_slot, _ = parse_slot_decision(retry_raw)
+        if (
+            retry_slot is not None
+            and retry_slot != first_slot
+            and not _explicitly_resolved(retry_slot, question)
+            and _slot_supported(retry_slot, question)
+        ):
+            slot, reason = retry_slot, "slot_detected_after_explicit"
+            raw = retry_raw
+        else:
             slot, reason = None, "explicitly_resolved"
-        elif not _slot_supported(slot, question):
-            slot, reason = None, "unsupported_slot"
+    elif slot is not None and not _slot_supported(slot, question):
+        slot, reason = None, "unsupported_slot"
     if slot is None:
         return DetectionResult(
             slot=None,
             reason=reason,
             classifier_raw=raw,
             classifier_latency_s=classifier_latency,
-            calls=1,
+            calls=calls,
             latency_s=time.perf_counter() - started,
             tokens=tokens,
         )
@@ -244,8 +390,8 @@ def detect_ambiguity(
 
     options = build_question(slot).options
     candidates: list[Candidate] = []
-    calls = 1
     for option in options:
+        guidance = _CANDIDATE_INSTRUCTIONS.get(slot, {}).get(option.id, "")
         try:
             generation = generate_sql(
                 question,
@@ -253,7 +399,7 @@ def detect_ambiguity(
                 customer_unique_id=customer_unique_id,
                 business_semantics=business_semantics,
                 clarification=(
-                    f"{option.interpretation}。"
+                    f"{option.interpretation}。{guidance}"
                     "只按该口径解释问题，输出列与问题要求保持一致，不要额外增加列。"
                 ),
             )
