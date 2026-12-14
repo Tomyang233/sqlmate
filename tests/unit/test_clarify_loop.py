@@ -16,6 +16,7 @@ from sqlmate.agent.clarify.loop import (
 )
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.generate import Generation
+from sqlmate.agent.state import AgentPhase
 from sqlmate.execution.sandbox import SandboxResult
 
 AGENT_DIR = Path(__file__).resolve().parents[2] / "sqlmate" / "agent"
@@ -392,3 +393,54 @@ def test_result_serialization_keeps_detection_and_rounds_latency(monkeypatch):
     assert payload["detection"]["slot"] == "sales_amount"
     assert payload["detection"]["divergent"] is True
     assert payload["turns"][0]["latency_s"] == 0.123
+
+
+def test_precomputed_detection_skips_detector_and_emits_phase(monkeypatch):
+    """服务层二次请求复用检测：不重跑检测，阶段回调与状态历史一致。"""
+
+    def boom(*args, **kwargs):
+        raise AssertionError("传入 detection 时不应重跑检测")
+
+    monkeypatch.setattr(loop_module, "detect_ambiguity", boom)
+    gen = _RecordingGenerator()
+    monkeypatch.setattr(loop_module, "generate_sql", gen)
+    _patch_execute(monkeypatch)
+
+    phases: list[AgentPhase] = []
+    detection = _divergent("sales_amount")
+    result = run_clarification(
+        "销售总额是多少？",
+        answer_callback=lambda q: "with_freight",
+        detection=detection,
+        on_phase=phases.append,
+    )
+
+    assert result.detection is detection
+    assert result.terminated_reason == TERM_CLARIFIED
+    assert len(result.turns) == 2
+    assert AgentPhase.DETECTING not in phases
+    assert phases == list(result.state_history[1:])
+
+
+def test_precomputed_non_divergent_detection_keeps_baseline(monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("传入 detection 时不应重跑检测")
+
+    monkeypatch.setattr(loop_module, "detect_ambiguity", boom)
+    monkeypatch.setattr(loop_module, "generate_sql", _RecordingGenerator())
+    _patch_execute(monkeypatch)
+
+    called = {"n": 0}
+
+    def cb(question):
+        called["n"] += 1
+        return "with_freight"
+
+    result = run_clarification(
+        "销售额是多少？",
+        answer_callback=cb,
+        detection=_no_clarify(),
+    )
+    assert result.terminated_reason == TERM_NO_CLARIFY
+    assert len(result.turns) == 1
+    assert called["n"] == 0

@@ -28,6 +28,24 @@ class ClassifierModel:
         )
 
 
+class SequenceClassifier:
+    """按调用顺序返回不同分类结果，用于验证显式槽位后的一次重试。"""
+
+    def __init__(self, contents: list[str], usage_metadata: dict | None = None):
+        self.contents = contents
+        self.usage_metadata = usage_metadata
+        self.calls = 0
+
+    def invoke(self, messages):
+        content = self.contents[min(self.calls, len(self.contents) - 1)]
+        self.calls += 1
+        return SimpleNamespace(
+            content=content,
+            usage_metadata=self.usage_metadata,
+            response_metadata={},
+        )
+
+
 class SqlModel:
     """按澄清解释返回不同 SQL，用于模拟逐选项候选生成。"""
 
@@ -91,8 +109,8 @@ def test_detects_divergence_between_option_candidates(monkeypatch):
     classifier = ClassifierModel('{"slot": "time_range"}')
     sql_model = SqlModel(
         [
-            ("自然月", "SELECT 'calendar'"),
-            ("30 天", "SELECT 'rolling'"),
+            ("从锚点向前 30 天计算", "SELECT 'rolling'"),
+            ("按自然月或日历月边界计算", "SELECT 'calendar'"),
         ]
     )
     monkeypatch.setattr(
@@ -378,3 +396,152 @@ def test_candidate_generation_failure_preserves_partial_trace(monkeypatch):
     assert model.calls == 2
     assert executed == ["SELECT 1"]
     assert [candidate.sql for candidate in result.candidates] == ["SELECT 1"]
+
+
+def test_explicit_slot_retries_and_accepts_another_unresolved_slot(monkeypatch):
+    # 「每笔订单」已明确聚合粒度，分类器首选 aggregation_grain 应被否决；
+    # 二次分类改选 amount_basis（金额口径仍未明确）时应接受并继续候选检测。
+    classifier = SequenceClassifier(
+        ['{"slot": "aggregation_grain"}', '{"slot": "amount_basis"}']
+    )
+    sql_model = SqlModel(
+        [
+            ("按商品明细口径统计", "SELECT 1"),
+            ("按实际支付口径统计", "SELECT 2"),
+        ]
+    )
+    monkeypatch.setattr(
+        detect_module,
+        "execute_sql",
+        lambda sql: _result([(1,)]) if sql.endswith("1") else _result([(2,)]),
+    )
+
+    result = detect_ambiguity(
+        "我平均每笔订单的金额是多少？只算有商品明细的订单。",
+        classifier=classifier,
+        sql_model=sql_model,
+    )
+
+    assert classifier.calls == 2
+    assert result.slot == "amount_basis"
+    assert result.reason == "divergent"
+    assert result.calls == 4
+    assert result.divergent is True
+
+
+def test_retry_returning_same_explicit_slot_is_still_vetoed():
+    classifier = SequenceClassifier(
+        ['{"slot": "aggregation_grain"}', '{"slot": "aggregation_grain"}']
+    )
+    result = detect_ambiguity(
+        "我平均每笔订单的金额是多少？",
+        classifier=classifier,
+        sql_model=SqlModel([]),
+    )
+
+    assert classifier.calls == 2
+    assert result.slot is None
+    assert result.reason == "explicitly_resolved"
+    assert result.calls == 2
+    assert result.candidates == ()
+
+
+def test_retry_returning_another_explicit_slot_is_vetoed():
+    classifier = SequenceClassifier(
+        ['{"slot": "aggregation_grain"}', '{"slot": "amount_basis"}']
+    )
+    result = detect_ambiguity(
+        "我平均每笔订单的支付金额是多少？",
+        classifier=classifier,
+        sql_model=SqlModel([]),
+    )
+
+    assert classifier.calls == 2
+    assert result.slot is None
+    assert result.reason == "explicitly_resolved"
+    assert result.candidates == ()
+
+
+def test_candidate_prompt_carries_aggregation_grain_guidance(monkeypatch):
+    classifier = ClassifierModel('{"slot": "aggregation_grain"}')
+    sql_model = SqlModel(
+        [
+            ("直接在明细粒度", "SELECT 1"),
+            ("先按订单聚合每单指标", "SELECT 2"),
+        ]
+    )
+    monkeypatch.setattr(
+        detect_module,
+        "execute_sql",
+        lambda sql: _result([(1,)]) if sql.endswith("1") else _result([(2,)]),
+    )
+
+    detect_ambiguity(
+        "所有评价的平均评分是多少？", classifier=classifier, sql_model=sql_model
+    )
+
+    assert len(sql_model.prompts) == 2
+    assert "直接在明细行上聚合" in sql_model.prompts[0]
+    assert "不要先按 order_id 汇总" in sql_model.prompts[0]
+    assert "必须用 CTE 或子查询先按 order_id 汇总" in sql_model.prompts[1]
+
+
+def test_candidate_prompt_carries_calendar_month_guidance(monkeypatch):
+    classifier = ClassifierModel('{"slot": "time_range"}')
+    sql_model = SqlModel(
+        [
+            ("从锚点向前 30 天计算", "SELECT 1"),
+            ("按自然月或日历月边界计算", "SELECT 2"),
+        ]
+    )
+    monkeypatch.setattr(
+        detect_module,
+        "execute_sql",
+        lambda sql: _result([(1,)]) if sql.endswith("1") else _result([(2,)]),
+    )
+
+    detect_ambiguity("最近一个月的订单数是多少？", classifier=classifier, sql_model=sql_model)
+
+    assert len(sql_model.prompts) == 2
+    assert "interval '30 days'" in sql_model.prompts[0]
+    assert "date_trunc('month'" not in sql_model.prompts[0]
+    assert "date_trunc('month'" in sql_model.prompts[1]
+    assert "interval '30 days'" not in sql_model.prompts[1]
+
+
+
+def test_non_null_wording_vetoes_null_policy_slot():
+    # clear 题显式写「均非空」时不允许再追问 NULL 口径
+    classifier = ClassifierModel('{"slot": "null_policy"}')
+    result = detect_ambiguity(
+        "仅统计英文名称和重量均非空的商品。", classifier=classifier, sql_model=SqlModel([])
+    )
+
+    assert result.slot is None
+    assert result.reason == "explicitly_resolved"
+    assert result.candidates == ()
+
+
+def test_transaction_amount_wording_supports_amount_basis(monkeypatch):
+    # 「交易金额」应作为 amount_basis 线索，而不是被 cue 校验否决
+    classifier = ClassifierModel('{"slot": "amount_basis"}')
+    sql_model = SqlModel(
+        [
+            ("按商品明细口径统计", "SELECT 1"),
+            ("按实际支付口径统计", "SELECT 2"),
+        ]
+    )
+    monkeypatch.setattr(
+        detect_module,
+        "execute_sql",
+        lambda sql: _result([(1,)]) if sql.endswith("1") else _result([(2,)]),
+    )
+
+    result = detect_ambiguity(
+        "把我每笔订单的交易金额列出来，附上订单编号。",
+        classifier=classifier,
+        sql_model=sql_model,
+    )
+
+    assert result.slot == "amount_basis"
+    assert result.divergent is True

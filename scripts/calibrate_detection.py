@@ -68,6 +68,12 @@ def main(argv: list[str] | None = None) -> int:
         help="候选生成是否注入业务口径；默认开启以对齐 A1.1",
     )
     parser.add_argument("--output", default=None, help="summary.json 路径")
+    parser.add_argument(
+        "--max-total-tokens",
+        type=int,
+        default=None,
+        help="检测调用累计 token 上限；超限停止并保留已处理样本（默认不限制）",
+    )
     args = parser.parse_args(argv)
 
     samples = load_samples(args.file)
@@ -90,6 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     pair_counts: Counter[str] = Counter()
     reasons: Counter[str] = Counter()
     items: list[dict[str, Any]] = []
+    spent_tokens = 0
+    budget_exceeded = False
 
     for index, sample in enumerate(selected, start=1):
         identity = sample.customer_unique_id if sample.scope == "customer" else None
@@ -129,6 +137,14 @@ def main(argv: list[str] | None = None) -> int:
             f"[{index}/{len(selected)}] {sample.id} {mark} "
             f"slot={detection.slot} reason={detection.reason}"
         )
+        spent_tokens += int(detection.tokens.get("total_tokens") or 0)
+        if args.max_total_tokens is not None and spent_tokens > args.max_total_tokens:
+            budget_exceeded = True
+            print(
+                f"\n检测成本超限：已用 {spent_tokens} > 上限 {args.max_total_tokens}，"
+                f"保留已处理的 {index} 条样本。"
+            )
+            break
 
     for bucket in buckets.values():
         bucket["avg_calls"] = round(bucket["calls"] / bucket["total"], 3) if bucket["total"] else 0.0
@@ -165,6 +181,11 @@ def main(argv: list[str] | None = None) -> int:
         "divergent_slots": dict(sorted(slot_counts.items())),
         "divergent_pairs": dict(sorted(pair_counts.items())),
         "reasons": dict(sorted(reasons.items())),
+        "budget": {
+            "max_total_tokens": args.max_total_tokens,
+            "spent_tokens": spent_tokens,
+            "exceeded": budget_exceeded,
+        },
         "elapsed_s": round(time.perf_counter() - started, 3),
         "items": items,
     }
@@ -193,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             indent=2,
         )
     )
-    return 0
+    return 2 if budget_exceeded else 0
 
 
 if __name__ == "__main__":
