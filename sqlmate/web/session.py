@@ -1,0 +1,192 @@
+"""进程内会话存储（阶段 6.0）。
+
+会话只保存当前进程的问答上下文：待答澄清、上次问题与身份、已完成的轮次结果。
+刷新页面、服务重启或多 worker 下都会丢失，这是阶段 6 的显式边界；跨请求持久化
+恢复归阶段 7 的服务层图编排（D16），本模块不引入任何图框架。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from sqlmate.agent.clarify.detect import DetectionResult
+from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
+
+DEFAULT_TTL_S = 2 * 60 * 60.0
+DEFAULT_MAX_SESSIONS = 100
+MAX_HISTORY = 10
+MAX_SESSION_ID_LENGTH = 64
+
+
+@dataclass(frozen=True)
+class PendingClarification:
+    """一次等待用户作答的澄清；``detection`` 供第二轮请求复用同一检测结论。"""
+
+    slot: ClarificationSlot
+    question: str
+    options: list[dict[str, str]]
+    default_option_id: str
+    detection: DetectionResult
+
+    @classmethod
+    def from_question(
+        cls,
+        question: ClarificationQuestion,
+        detection: DetectionResult,
+    ) -> "PendingClarification":
+        return cls(
+            slot=question.slot,
+            question=question.question,
+            options=[
+                {
+                    "id": option.id,
+                    "label": option.label,
+                    "interpretation": option.interpretation,
+                }
+                for option in question.options
+            ],
+            default_option_id=question.default_option_id,
+            detection=detection,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "slot": self.slot,
+            "question": self.question,
+            "options": self.options,
+            "default_option_id": self.default_option_id,
+        }
+
+
+@dataclass
+class Session:
+    session_id: str
+    created_at: float
+    last_active_at: float
+    question: str | None = None
+    customer_unique_id: str | None = None
+    pending: PendingClarification | None = None
+    history: list[dict[str, Any]] = field(default_factory=list)
+
+
+class SessionStore:
+    """带 TTL 与容量上限的内存会话表；所有读写都在同一把锁内完成。"""
+
+    def __init__(
+        self,
+        ttl_s: float = DEFAULT_TTL_S,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
+        max_history: int = MAX_HISTORY,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if ttl_s <= 0 or max_sessions < 1:
+            raise ValueError("ttl_s 必须为正数，max_sessions 必须 >= 1")
+        self._ttl_s = ttl_s
+        self._max_sessions = max_sessions
+        self._max_history = max_history
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._sessions: dict[str, Session] = {}
+
+    def ensure(self, session_id: str | None = None) -> Session:
+        """取已有会话或新建；客户端传入的合法 id 直接沿用，便于刷新后复用。"""
+        with self._lock:
+            self._prune_locked()
+            if session_id and session_id in self._sessions:
+                session = self._sessions[session_id]
+                session.last_active_at = self._clock()
+                return session
+
+            new_id = (
+                session_id
+                if session_id is not None and _valid_id(session_id)
+                else uuid.uuid4().hex[:12]
+            )
+            if new_id in self._sessions:
+                self._sessions.pop(new_id)
+            if len(self._sessions) >= self._max_sessions:
+                oldest = min(self._sessions.values(), key=lambda item: item.last_active_at)
+                self._sessions.pop(oldest.session_id, None)
+            now = self._clock()
+            session = Session(session_id=new_id, created_at=now, last_active_at=now)
+            self._sessions[new_id] = session
+            return session
+
+    def get(self, session_id: str) -> Session | None:
+        with self._lock:
+            self._prune_locked()
+            session = self._sessions.get(session_id)
+            if session is not None:
+                session.last_active_at = self._clock()
+            return session
+
+    def count(self) -> int:
+        with self._lock:
+            self._prune_locked()
+            return len(self._sessions)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._sessions.clear()
+
+    def remember_question(
+        self,
+        session: Session,
+        question: str,
+        customer_unique_id: str | None,
+    ) -> None:
+        with self._lock:
+            session.question = question
+            session.customer_unique_id = customer_unique_id
+            session.last_active_at = self._clock()
+
+    def set_pending(self, session: Session, pending: PendingClarification | None) -> None:
+        with self._lock:
+            session.pending = pending
+            session.last_active_at = self._clock()
+
+    def pending(self, session: Session) -> PendingClarification | None:
+        with self._lock:
+            return session.pending
+
+    def add_history(self, session: Session, result: dict[str, Any]) -> None:
+        with self._lock:
+            session.history.append(result)
+            if len(session.history) > self._max_history:
+                del session.history[: -self._max_history]
+            session.last_active_at = self._clock()
+
+    def history(self, session: Session) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(session.history)
+
+    def _prune_locked(self) -> None:
+        now = self._clock()
+        expired = [
+            session_id
+            for session_id, session in self._sessions.items()
+            if now - session.last_active_at > self._ttl_s
+        ]
+        for session_id in expired:
+            self._sessions.pop(session_id, None)
+
+
+def _valid_id(session_id: str | None) -> bool:
+    if not session_id:
+        return False
+    if len(session_id) > MAX_SESSION_ID_LENGTH:
+        return False
+    return all(character.isalnum() or character in "-_" for character in session_id)
+
+
+__all__ = [
+    "DEFAULT_MAX_SESSIONS",
+    "DEFAULT_TTL_S",
+    "PendingClarification",
+    "Session",
+    "SessionStore",
+]
