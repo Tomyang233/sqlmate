@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     artifacts_dir: Path = PROJECT_ROOT / "artifacts" / "runs"
     save_artifacts: bool = True
 
+    # ---------- 会话服务 ----------
+    # 逗号分隔的允许来源；开发期默认放行 Vite 开发服务器。
+    web_cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
     def model_for(self, role: Literal["sql", "fast"] = "sql") -> str:
         """按角色取模型名；fast 未配置时回退到主模型。"""
         if role == "fast" and self.llm_fast_model:
