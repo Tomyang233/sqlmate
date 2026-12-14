@@ -16,6 +16,8 @@ FIXING、FINISHED；`AgentState.transition` 校验合法边并记录不可变的
   首个可执行 SQL、重复上一 SQL、生成异常或额度耗尽结束。
 
 澄清和修复为独立的运行子流程；组合调度仍在 runner，尚无跨节点持久化或暂停恢复。
+在线跨请求恢复只在阶段 7 的服务层图编排实现（[D16](../decisions/d16.md)）；评测链路仍直调运行内核，
+`final_turn`、选答与续跑语义不因接入 graph 而改变。
 `RuntimeTurn`、`ClarifyResult`、`RepairResult` 暴露 `state_history`，当前不把该历史
 新增为 items.jsonl 的持久化字段。
 
