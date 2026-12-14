@@ -7,13 +7,34 @@
 
 Olist 巴西电商数据集上的中文 Text-to-SQL Agent，目标是可复现的 EX 评测 +
 可展示的澄清/自修复编排。阶段计划见 [docs/plan.md](docs/plan.md)。
+会话前端独立在 `../sqlmate_frontend`（React + TS + Vite），后端只提供 `/api/*`。
 
 ## 快速命令
 
 ```bash
 uv run pytest                              # 全部测试
 uv run python -m sqlmate.evaluation.cli     # smoke 评测（10 条）
+uv run uvicorn sqlmate.web.app:app --port 8000   # 后端 API
+cd ../sqlmate_frontend && npm run dev       # 前端（需 Node 20+，本机默认 12）
 ```
+
+### 本地手动启动
+
+前端需 Node 20+；本机默认 Node 12，先切 nvm：
+
+```bash
+# 终端 1：后端（仓库根目录，默认 8000）
+uv run uvicorn sqlmate.web.app:app --port 8000
+
+# 终端 2：前端（默认 5173，Vite 代理 /api 到 8000）
+cd ../sqlmate_frontend
+source ~/.nvm/nvm.sh && nvm use 20
+npm run dev -- --port 5173
+```
+
+- 会话页：`http://127.0.0.1:5173/#/chat`；能力证据页：`http://127.0.0.1:5173/#/evidence`
+- 证据页只读 `artifacts/runs/`，不启动数据库 / 模型也能看；会话页提问需要数据库与模型配置。
+- 前端构建：`npm run build`；停止服务：`fuser -k 8000/tcp 5173/tcp`（或各自终端 Ctrl-C）
 
 ## 硬约束
 

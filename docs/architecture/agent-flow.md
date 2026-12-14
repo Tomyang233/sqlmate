@@ -6,6 +6,7 @@
 
 以下按 2026-12-13 工作区实现核对。入口是 `evaluation.runner.evaluate_file`，
 组合调度也在 runner；图中没有假定独立会话控制器或跨请求恢复能力。
+在线跨请求恢复不在本图内，归阶段 7 的服务层图编排（[D16](../decisions/d16.md)）。
 `--clarify`、`--repair` 默认关闭，四种开关组合共用下列路径。
 
 ```mermaid

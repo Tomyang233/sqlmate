@@ -1,7 +1,8 @@
 # 架构
 
-> 更新于 2026-12-13。澄清与自修复运行内核已分别归入 `agent/clarify/`、
+> 更新于 2026-12-14。澄清与自修复运行内核已分别归入 `agent/clarify/`、
 > `agent/repair/`；运行节点使用显式状态，gold/EX 与归因由评测层负责。
+> 在线跨请求恢复归阶段 7 的服务层图编排（[D16](decisions/d16.md)），评测链路不经过 graph。
 > 任务编号与验收门见 [plan.md](plan.md)，进度与实验结果见 [status.md](status.md)。
 
 本页保留目录、模块入口与尚未实现的边界；子文档统一放在 `docs/architecture/`，直接维护：
@@ -21,6 +22,7 @@ docs/              计划、架构、数据、评测、选型、状态
 sqlmate/execution/ 沙箱与 schema
 sqlmate/agent/     SQL 生成、澄清、自修复运行内核
 sqlmate/evaluation/ EX 比较、评测循环、CLI
+sqlmate/web/       API、SSE 与图表转换（前端独立在 sqlmate_frontend/）
 tests/unit/        单元测试
 tests/integration/ 需要真实数据库的测试
 artifacts/runs/    每次评测产物（gitignore）
@@ -40,8 +42,9 @@ artifacts/runs/    每次评测产物（gitignore）
 
 ## 分层与入口
 
-项目由运行时 Agent、SQL 执行层与离线评测层组成。当前入口是评测 CLI；
-交互式 API 与会话 UI 尚未实现，自修复已接入。模型版本标签 M0–M6 与阶段编号分开使用。
+项目由运行时 Agent、SQL 执行层、离线评测层与会话入口组成。当前入口是评测 CLI
+与独立前端（`../sqlmate_frontend`，React + TS + Vite）；后端只暴露 API（阶段 6.0），
+部署级 API 尚未实现，自修复已接入。模型版本标签 M0–M6 与阶段编号分开使用。
 
 ```text
 sqlmate/
@@ -86,10 +89,33 @@ sqlmate/
         └── clarify_eval.py    澄清单题适配、运行 / 逐题元数据
 ```
 
+会话入口独立成包，不反向依赖评测层：
+
+```text
+sqlmate/
+└── web/
+    ├── app.py                 API 路由、CORS、SSE 事件与澄清续跑
+    ├── session.py             进程内会话（TTL、容量、待答澄清）
+    ├── charts.py              结果集 → 柱 / 折 / 饼 / 表（规则优先、LLM 兜底）
+    ├── explain.py             一句话结论与 SQL 表列溯源（确定性，不调模型）
+    ├── evidence.py            能力证据页聚合：只读 artifacts/runs/，含配对比较
+    └── stream.py              SSE 帧与结果集序列化
+```
+
+前端独立为同级目录 `sqlmate_frontend/`（React + TS + Vite + ECharts），
+开发期通过 Vite 代理访问 `/api`，构建后由 `VITE_API_BASE_URL` 指向后端；
+后端不再内置静态页，跨域来源由 `WEB_CORS_ORIGINS` 控制。
+前端用 hash 在 `#/chat` 与 `#/evidence` 之间切换，不引入路由库；证据页通过
+`/api/evidence/runs` 选 run、`/api/evidence` 取只读聚合，吸顶 Banner 与只读交互
+的取舍见 [D17](decisions/d17.md)。
+
 评测子包按稳定职责归类；调度、命令行与产物管理仍保持平铺。
 生成与运行子流程入口位于 `agent/`，批量执行及澄清后修复的组合调度位于
-`evaluation/runner.py`。当前没有独立于评测入口的统一会话控制器，不恢复已废弃的
-pipeline 入口。两个能力目录的 `__init__.py` 仅标识包，调用方直接导入具体职责模块。
+`evaluation/runner.py`。`web/app.py` 是在线会话控制器：只消费运行内核与
+`ClarifyResult` 序列化契约，不接入 runner，也不恢复已废弃的 pipeline 入口；
+`web/evidence.py` 是只读证据聚合，只认 `artifacts/runs/` 的落盘产物，不调模型、
+不重跑沙箱；在线跨请求恢复归阶段 7 的服务层图编排（[D16](decisions/d16.md)）。两个能力目录的
+`__init__.py` 仅标识包，调用方直接导入具体职责模块。
 
 | CLI 开关 | 单题调用路径 |
 |---|---|
@@ -125,9 +151,11 @@ pipeline 入口。两个能力目录的 `__init__.py` 仅标识包，调用方�
 | 计划位置 | 待实现能力 |
 |---|---|
 | 阶段 3 的条件实验 | schema 检索、向量索引、外键补全与可选 few-shot；满足触发条件后再实现 |
-| 阶段 6（M4） | 会话 UI、SQL / 表格 / 图表与解释展示 |
-| 阶段 7（M5） | API / SSE、登录与权限隔离、限流、部署与可观测性 |
+| 阶段 7（M5） | API / SSE、登录与权限隔离、限流、部署与可观测性；跨请求会话恢复（LangGraph checkpointer，[D16](decisions/d16.md)） |
 
 澄清失败回退和 SQL 自修复均已实现：前者选择已有基线轮，后者基于执行错误生成新 SQL。
-尚未提供统一会话控制器、持久化状态 checkpoint 或等待真实用户作答后的跨请求恢复。
+会话控制器已在 `web/app.py` 提供进程内版本：澄清追问通过 `/api/ask` 与
+`/api/answer` 两个请求续跑，但状态不落盘，刷新 / 重启 / 多 worker 后不可恢复。
+持久化 checkpoint 与等待真实用户作答后的跨请求恢复统一归阶段 7
+（[D16](decisions/d16.md)），不进入评测链路。
 检测比较器的包归属仍是已知依赖边界；上述目录归并没有改变其位置。

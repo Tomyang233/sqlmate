@@ -94,3 +94,12 @@ docker compose up -d
 初始化脚本只在数据卷为空时执行；修改 `db/init/` 后必须重建数据卷才会生效。
 `db/init/04_roles.sql` 用占位密码创建 `olist_ro`，重建后需把该账号密码同步为
 `.env` 中 `SQLMATE_DSN` 的密码，否则 sandbox 会报 password authentication failed。
+
+## 会话状态库（阶段 7）
+
+在线会话恢复需要可写存储，必须与沙箱只读账号隔离（决策见 [D16](decisions/d16.md)）：
+
+- checkpointer 建表脚本随阶段 7 落在 `db/init/`，与其它初始化脚本一样，重建数据卷后才生效。
+- 会话状态使用独立可写账号（如 `sqlmate_app`），不得复用 `olist_ro`；
+  `olist_ro` 保持 `default_transaction_read_only` 与 `statement_timeout`，不为会话表扩权。
+- 会话表只服务在线入口，评测链路（`artifacts/` 与 `runner`）不读写会话库。
