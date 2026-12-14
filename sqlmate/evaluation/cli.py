@@ -22,7 +22,7 @@ from sqlmate.agent.clarify.loop import MAX_TURNS
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from ..settings import get_settings
 from .dataset.dataset import SPLITS
-from .runner import evaluate_file
+from .runner import TokenBudgetExceeded, evaluate_file
 from .summary import summarize
 
 
@@ -90,6 +90,12 @@ def main(argv: list[str] | None = None) -> int:
         help="两层评测第一层：在 N 条分层小切片上快跑判方向（默认 40，seed 固定可复现），"
         "确认方向后再去掉它跑全量",
     )
+    parser.add_argument(
+        "--max-total-tokens",
+        type=int,
+        default=None,
+        help="运行级 token 成本上限；累计超限时记录当前题后中止并返回码 2（默认不限制）",
+    )
     parser.add_argument("--json", action="store_true", help="只输出 JSON 汇总")
     args = parser.parse_args(argv)
 
@@ -101,27 +107,40 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-turns 必须 >= 1")
     if args.max_repairs < 1:
         parser.error("--max-repairs 必须 >= 1")
+    if args.max_total_tokens is not None and args.max_total_tokens < 1:
+        parser.error("--max-total-tokens 必须 >= 1")
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save
 
     created: list[Path] = []
-    results = evaluate_file(
-        args.file,
-        limit=args.limit,
-        split=args.split,
-        stage=args.stage,
-        save=save,
-        run_dir=args.run_dir,
-        resume=args.resume,
-        business_semantics=args.business_semantics,
-        clarify=args.clarify,
-        max_turns=args.max_turns,
-        repair=args.repair,
-        max_repairs=args.max_repairs,
-        fast=args.fast,
-        on_run_created=created.append,
-    )
+    try:
+        results = evaluate_file(
+            args.file,
+            limit=args.limit,
+            split=args.split,
+            stage=args.stage,
+            save=save,
+            run_dir=args.run_dir,
+            resume=args.resume,
+            business_semantics=args.business_semantics,
+            clarify=args.clarify,
+            max_turns=args.max_turns,
+            repair=args.repair,
+            max_repairs=args.max_repairs,
+            fast=args.fast,
+            max_total_tokens=args.max_total_tokens,
+            on_run_created=created.append,
+        )
+    except TokenBudgetExceeded as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        for run_dir in created:
+            print(f"artifacts: {run_dir}", file=sys.stderr)
+        print(
+            "已完成的逐题记录保留在 items.jsonl；调高 --max-total-tokens 后可用 --resume 续跑。",
+            file=sys.stderr,
+        )
+        return 2
     summary = summarize(results)
 
     if args.json:

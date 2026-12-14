@@ -2379,3 +2379,33 @@ def test_failed_gold_metadata_and_raw_truncation_boundary(monkeypatch, length, t
     assert item.gold_truncated is False
     assert item.raw_truncated is truncated
     assert item.failure_type == 'gold'
+
+
+def test_evaluate_file_aborts_after_recording_item_over_token_budget(monkeypatch, tmp_path):
+    # _patch_pipeline 每题生成 2 tokens；上限 2 时第二题记录后累计 4 才触发中止
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "dev", "dev"))
+
+    with pytest.raises(runner.TokenBudgetExceeded) as excinfo:
+        runner.evaluate_file(path, split="dev", save=True, max_total_tokens=2)
+
+    assert excinfo.value.spent == 4
+    assert excinfo.value.budget == 2
+    assert FakeRecorder.last is not None
+    assert len(FakeRecorder.last.records) == 2
+    assert isinstance(FakeRecorder.last.failed, runner.TokenBudgetExceeded)
+
+
+def test_records_total_tokens_sums_attempts_and_detection():
+    records = [
+        {"attempts": [{"tokens": {"total_tokens": 10}}], "clarify": {}},
+        {
+            "attempts": [
+                {"tokens": {"total_tokens": 5}},
+                {"tokens": {"total_tokens": 7}},
+            ],
+            "clarify": {"detection": {"tokens": {"total_tokens": 3}}},
+        },
+        {"attempts": [{"tokens": None}], "clarify": {}},
+    ]
+    assert runner._records_total_tokens(records) == 25

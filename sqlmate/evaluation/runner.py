@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from ..execution.sandbox import SandboxResult
@@ -21,6 +21,34 @@ from .summary import summarize
 from .records import build_attempt as build_attempt
 
 
+class TokenBudgetExceeded(RuntimeError):
+    """累计 token 超过运行预算；主动中止，避免单次实验成本失控。"""
+
+    def __init__(self, spent: int, budget: int) -> None:
+        self.spent = spent
+        self.budget = budget
+        super().__init__(f"token 预算超限：已用 {spent} > 上限 {budget}")
+
+
+def _item_total_tokens(item: EvalItem) -> int:
+    total = int((item.tokens or {}).get("total_tokens") or 0)
+    detection = item.clarify_detection or {}
+    total += int((detection.get("tokens") or {}).get("total_tokens") or 0)
+    return total
+
+
+def _records_total_tokens(records: list[dict[str, Any]]) -> int:
+    """续跑时从已落盘记录恢复累计成本（attempts + 检测调用）。"""
+    total = 0
+    for record in records:
+        for attempt in record.get("attempts") or []:
+            total += int((attempt.get("tokens") or {}).get("total_tokens") or 0)
+        detection = (record.get("clarify") or {}).get("detection") or {}
+        total += int((detection.get("tokens") or {}).get("total_tokens") or 0)
+    return total
+
+
+
 def evaluate_file(
     path: str | Path,
     limit: int | None = None,
@@ -37,6 +65,7 @@ def evaluate_file(
     max_turns: int = 2,  # 澄清最大轮次（镜像 clarify_loop.MAX_TURNS），仅 clarify=True 生效
     repair: bool = False,  # M3 自修复；默认关闭保持单轮行为
     max_repairs: int = MAX_REPAIRS,
+    max_total_tokens: int | None = None,  # 运行级成本上限；超限记录当前题后中止
     on_run_created: Callable[[Path], None] | None = None,
 ) -> list[EvalItem]:
     # G5 已通过：M2+M3 组合不再拒绝，改为在澄清终态后追加有界修复（见 single_case.repair_after_clarify）。
@@ -100,6 +129,9 @@ def evaluate_file(
             completed_count = len(recorder.records)
         if on_run_created is not None:
             on_run_created(recorder.run_dir)
+
+    # 续跑必须继承已花费的 token，否则预算下限会被重置
+    spent_tokens = _records_total_tokens(recorder.records) if recorder is not None else 0
 
     pending = [sample for sample in samples if sample.id not in completed_ids]
 
@@ -167,6 +199,10 @@ def evaluate_file(
                 f"[{index}/{len(samples)}] {result.id} {mark} "
                 f"({result.latency_s:.2f}s, {result.error_code or 'ok'})"
             )
+            if max_total_tokens is not None:
+                spent_tokens += _item_total_tokens(result)
+                if spent_tokens > max_total_tokens:
+                    raise TokenBudgetExceeded(spent_tokens, max_total_tokens)
 
         if recorder is not None and resume:
             # 续跑的汇总必须包含已落盘的历史记录，否则基线分母会少算

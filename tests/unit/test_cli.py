@@ -23,6 +23,7 @@ def _fake_evaluate(captured: dict):
         repair=False,
         max_repairs=2,
         fast=None,
+        max_total_tokens=None,
         on_run_created=None,
     ):
         captured.update(
@@ -39,6 +40,7 @@ def _fake_evaluate(captured: dict):
             repair=repair,
             max_repairs=max_repairs,
             fast=fast,
+            max_total_tokens=max_total_tokens,
         )
         if save and on_run_created is not None:
             on_run_created(Path("/tmp/fake-run"))
@@ -77,6 +79,7 @@ def test_cli_forwards_arguments(monkeypatch):
         "repair": False,
         "max_repairs": 2,
         "fast": None,
+        "max_total_tokens": None,
     }
 
 
@@ -328,3 +331,40 @@ def test_slice_summary_displays_table_and_ambiguity_buckets(capsys):
 def test_empty_slice_summary_does_not_invent_sample_count(capsys):
     cli._print_slice_summary({})
     assert "共 0 条，总体 EX —" in capsys.readouterr().out
+
+
+def test_cli_forwards_max_total_tokens(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert cli.main(["--file", "x.json", "--max-total-tokens", "500000"]) == 0
+    assert captured["max_total_tokens"] == 500000
+
+
+def test_cli_rejects_invalid_max_total_tokens(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(cli, "evaluate_file", _fake_evaluate(captured))
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--file", "x.json", "--max-total-tokens", "0"])
+
+    assert excinfo.value.code == 2
+    assert captured == {}
+
+
+def test_cli_returns_2_when_token_budget_exceeded(monkeypatch, capsys):
+    def boom(*args, **kwargs):
+        created = kwargs.get("on_run_created")
+        if created is not None:
+            created(Path("/tmp/fake-run"))
+        raise cli.TokenBudgetExceeded(120, 100)
+
+    monkeypatch.setattr(cli, "evaluate_file", boom)
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings())
+
+    assert cli.main(["--file", "x.json"]) == 2
+    err = capsys.readouterr().err
+    assert "已用 120" in err
+    assert "artifacts: /tmp/fake-run" in err
