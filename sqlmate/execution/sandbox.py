@@ -13,14 +13,16 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 import psycopg
 import sqlglot
+from psycopg_pool import PoolTimeout
 from sqlglot import exp
 from sqlglot.errors import ParseError
 from typing_extensions import LiteralString
 
+from sqlmate.execution.pool import get_pool
 from sqlmate.settings import get_settings
 
 DEFAULT_MAX_ROWS = 1000
@@ -130,6 +132,13 @@ def _build_executable_sql(statement: exp.Expr, max_rows: int) -> str:
     return f"SELECT * FROM ({inner}) AS __sandbox_subquery LIMIT {max_rows + 1}"
 
 
+class ExecKwargs(TypedDict, total=False):
+    """execute_sql 的可选覆盖参数；仅传非 None 项，None 时保留沙箱默认。"""
+
+    statement_timeout_ms: int
+    max_rows: int
+
+
 def execute_sql(
     sql: str,
     dsn: str | None = None,
@@ -168,17 +177,20 @@ def execute_sql(
 
     started = time.perf_counter()
     try:
-        with psycopg.connect(
-            dsn,
-            autocommit=True,
-            connect_timeout=5,
-            options=f"-c statement_timeout={statement_timeout_ms}",
-        ) as conn:
+        with get_pool(dsn).connection() as conn:
             with conn.cursor() as cur:
+                # 语句超时逐次设置，避免池里连接复用后残留上一次的取值
+                cur.execute(
+                    "SELECT set_config('statement_timeout', %s, false)",
+                    (str(statement_timeout_ms),),
+                )
                 # SQL 由内部解析与白名单校验后拼接，不是外部输入
                 cur.execute(cast(LiteralString, executable_sql))
                 columns = [desc.name for desc in (cur.description or [])]
                 fetched = cur.fetchall()
+    except PoolTimeout as exc:
+        elapsed = (time.perf_counter() - started) * 1000
+        return _error("connection_error", f"连接池等待超时: {exc}", elapsed)
     except psycopg.Error as exc:
         elapsed = (time.perf_counter() - started) * 1000
         code = _SQLSTATE_MAP.get(exc.sqlstate or "", "execution_error")

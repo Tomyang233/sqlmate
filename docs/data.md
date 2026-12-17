@@ -74,10 +74,12 @@ products.category_name       -> translation.category_name（逻辑关联，无�
 在项目根目录执行：
 
 ```bash
-cd db
-docker compose up -d
+docker compose up -d --build   # 一键启动 数据库 + 后端 + 前端（见 README）
 docker compose ps
 ```
+
+只调试数据库时仍可用 `cd db && docker compose up -d`（与根 compose 二选一）。
+数据库端口只绑 `127.0.0.1:5432`，公网不可达；改 `POSTGRES_PORT` 可换端口。
 
 城市列规范副本的生成命令见下方重建步骤；原始快照保持只读。
 
@@ -103,3 +105,13 @@ docker compose up -d
 - 会话状态使用独立可写账号（如 `sqlmate_app`），不得复用 `olist_ro`；
   `olist_ro` 保持 `default_transaction_read_only` 与 `statement_timeout`，不为会话表扩权。
 - 会话表只服务在线入口，评测链路（`artifacts/` 与 `runner`）不读写会话库。
+
+## 演示裁剪快照（阶段 7.1）
+
+公网 Demo 可换更小的裁剪库，构建命令见 [部署手册](deployment.md#7-演示裁剪库)：
+
+- 裁剪规则：订单限定时间窗、只保留被引用行、`geolocation` 按邮编前缀聚合去重；
+- 裁剪库写入 `demo_snapshot` 单行元信息（快照标识、规则、行数、manifest 哈希），
+  `/api/meta` 返回它，页面顶部横幅明示「演示裁剪」；
+- 该表不在沙箱白名单内，模型 SQL 访问不到；评测入口检测到它会拒绝运行，
+  所以裁剪库上的行数 / EX 不得写入任何评测结论。

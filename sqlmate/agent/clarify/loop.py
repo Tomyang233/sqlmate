@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from sqlmate.execution.sandbox import SandboxResult, execute_sql
+from sqlmate.execution.sandbox import ExecKwargs, SandboxResult, execute_sql
 from sqlmate.agent.clarify.protocol import (
     ClarificationOption,
     ClarificationQuestion,
@@ -136,6 +136,8 @@ def run_clarification(
     max_turns: int = MAX_TURNS,
     detection: DetectionResult | None = None,
     on_phase: Callable[[AgentPhase], None] | None = None,
+    statement_timeout_ms: int | None = None,
+    max_rows: int | None = None,
 ) -> ClarifyResult:
     """跑一轮澄清编排：先检测，命中则追问并重生成，否则走基线。
 
@@ -146,6 +148,8 @@ def run_clarification(
     在用户作答后的第二个请求里续跑同一轮澄清，避免重跑检测导致槽位漂移；
     默认 None 时行为与评测链路完全一致。
     ``on_phase`` 在每次状态转移后回调，供服务层推送 SSE 进度，不参与选答路由。
+    ``statement_timeout_ms`` / ``max_rows`` 仅在线服务层覆盖沙箱默认；评测链路
+    不传，保持既有执行口径不变。
     """
     if max_turns < 1:
         raise ValueError("max_turns 必须 >= 1")
@@ -163,6 +167,8 @@ def run_clarification(
                 sql_model=sql_model,
                 business_semantics=business_semantics,
                 customer_unique_id=customer_unique_id,
+                statement_timeout_ms=statement_timeout_ms,
+                max_rows=max_rows,
             )
         except Exception:
             detection = None
@@ -181,6 +187,8 @@ def run_clarification(
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
         state=state,
+        statement_timeout_ms=statement_timeout_ms,
+        max_rows=max_rows,
     )
     turns.append(base_turn)
     final_turn = 1
@@ -264,6 +272,8 @@ def run_clarification(
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
         state=state,
+        statement_timeout_ms=statement_timeout_ms,
+        max_rows=max_rows,
     )
     turns.append(clar_turn)
 
@@ -299,14 +309,24 @@ def _generate_turn(
     business_semantics: bool,
     customer_unique_id: str | None,
     state: AgentState,
+    statement_timeout_ms: int | None = None,
+    max_rows: int | None = None,
 ) -> ClarifyTurn:
     """生成并执行一轮；EX 由评测适配层计算，生成异常记为 llm_error。"""
+    exec_kwargs: ExecKwargs = {}
+    if statement_timeout_ms is not None:
+        exec_kwargs["statement_timeout_ms"] = statement_timeout_ms
+    if max_rows is not None:
+        exec_kwargs["max_rows"] = max_rows
+    execute: Callable[[str], SandboxResult] = (
+        execute_sql if not exec_kwargs else lambda sql: execute_sql(sql, **exec_kwargs)
+    )
     runtime = run_turn(
         lambda: generate_sql(
             question, model, customer_unique_id=customer_unique_id,
             business_semantics=business_semantics, clarification=clarification,
         ),
-        execute=execute_sql, state=state,
+        execute=execute, state=state,
     )
     generation, pred = runtime.generation, runtime.execution
     return ClarifyTurn(

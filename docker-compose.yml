@@ -1,0 +1,45 @@
+# 一键启动：数据库 + 后端 API + 前端静态站（本机 HTTP）。
+# 生产（Nginx + HTTPS、SSE 反代）见 deploy/docker-compose.prod.yml 与 docs/deployment.md。
+#
+# 目录约定：本仓与前端仓并列 checkout（../sqlmate_frontend），前端镜像从这里构建。
+# 需要 Docker Compose v2.20+（使用了 include）。
+name: sqlmate
+
+include:
+  - path: db/docker-compose.yml
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sqlmate-api:local
+    env_file:
+      - .env
+    environment:
+      # 容器内用服务名连接；宿主机 DSN 的 127.0.0.1 在容器里不可达。
+      # 默认值与 db/init 里的占位密码一致，仅用于本地；公网部署必须换真实密码。
+      SQLMATE_DSN: ${SQLMATE_CONTAINER_DSN:-postgresql://olist_ro:CHANGE_ME_OLIST_RO_PW@postgres:5432/olist}
+      WEB_STATE_DSN: ${WEB_STATE_CONTAINER_DSN:-postgresql://olist_state:CHANGE_ME_OLIST_STATE_PW@postgres:5432/olist}
+      # 在线入口总有反代；限流按 X-Forwarded-For 取客户端 IP
+      WEB_TRUST_PROXY: "true"
+      WEB_CORS_ORIGINS: ${WEB_CORS_ORIGINS:-http://localhost:8080}
+    volumes:
+      # 证据页只读已有产物；不给写权限
+      - ./artifacts:/app/artifacts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../sqlmate_frontend
+    image: sqlmate-web:local
+    # 只绑本机回环，公网入口统一由 deploy/docker-compose.prod.yml 的 proxy 提供
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

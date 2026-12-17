@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: pytest + pyright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # --frozen：uv.lock 必须与 pyproject.toml 一致，避免 CI 与本地解析出不同依赖
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # 未起数据库时集成测试自行 skip；单元测试必须全绿
+      - name: Run tests
+        run: uv run pytest
+
+      - name: Type check (strict)
+        run: uv run pyright
+
+  frontend:
+    name: frontend typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      # 前端在本仓之外：配置 vars.FRONTEND_REPOSITORY 后才会跑这个 job
+      - name: Check frontend repository is configured
+        if: vars.FRONTEND_REPOSITORY == ''
+        run: |
+          echo "::warning::未配置 vars.FRONTEND_REPOSITORY，跳过前端检查；前端仓自带的 CI 仍需通过"
+
+      - uses: actions/checkout@v4
+        if: vars.FRONTEND_REPOSITORY != ''
+        with:
+          repository: ${{ vars.FRONTEND_REPOSITORY }}
+          token: ${{ secrets.FRONTEND_REPO_TOKEN || github.token }}
+          path: frontend
+
+      - uses: actions/setup-node@v4
+        if: vars.FRONTEND_REPOSITORY != ''
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        if: vars.FRONTEND_REPOSITORY != ''
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build (tsc --noEmit && vite build)
+        if: vars.FRONTEND_REPOSITORY != ''
+        working-directory: frontend
+        run: npm run build

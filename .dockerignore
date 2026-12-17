@@ -1,0 +1,19 @@
+# 不进镜像的内容：本地环境、数据、产物与密钥
+.env
+.env.*
+.git
+.venv
+.idea
+.pytest_cache
+.mypy_cache
+__pycache__
+**/__pycache__
+*.py[cod]
+data/
+artifacts/
+docs/
+tests/
+scripts/
+db/
+deploy/
+sqlmate-backup-*.tar.gz

@@ -80,11 +80,14 @@ def _clarify_result(
 def _patch_run(monkeypatch, result: ClarifyResult, capture: dict | None = None):
     def fake(question, *, answer_callback, sql_model=None, fast_model=None,
              business_semantics=True, customer_unique_id=None, max_turns=2,
-             detection=None, on_phase=None):
+             detection=None, on_phase=None, statement_timeout_ms=None, max_rows=None,
+             **_kwargs):
         if capture is not None:
             capture["question"] = question
             capture["detection"] = detection
             capture["callback"] = answer_callback
+            capture["statement_timeout_ms"] = statement_timeout_ms
+            capture["max_rows"] = max_rows
         if on_phase is not None:
             for phase in (AgentPhase.GENERATING, AgentPhase.EXECUTING, AgentPhase.FINISHED):
                 on_phase(phase)
@@ -275,3 +278,51 @@ def test_cors_allows_vite_dev_origin(client):
     response = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_ask_passes_online_sandbox_limits(client, monkeypatch):
+    capture: dict = {}
+    _patch_run(monkeypatch, _clarify_result(), capture)
+    client.post("/api/ask", json={"question": "各品类销售额"})
+    assert capture["statement_timeout_ms"] == app_module.settings.web_sandbox_timeout_ms
+    assert capture["max_rows"] == app_module.settings.web_sandbox_max_rows
+
+
+def test_meta_reports_demo_snapshot(client, monkeypatch):
+    from sqlmate.execution.snapshot import SnapshotInfo
+
+    monkeypatch.setattr(
+        app_module,
+        "probe_snapshot",
+        lambda dsn: SnapshotInfo(
+            demo=True,
+            snapshot_id="demo-2018",
+            rules={"kind": "demo_trimmed"},
+            row_counts={"orders": 54011},
+        ),
+    )
+    body = client.get("/api/meta").json()
+    assert body["demo_trimmed"] is True
+    assert body["snapshot_id"] == "demo-2018"
+    assert "演示裁剪" in body["note"]
+
+
+def test_meta_reports_full_snapshot(client, monkeypatch):
+    from sqlmate.execution.snapshot import SnapshotInfo
+
+    monkeypatch.setattr(app_module, "probe_snapshot", lambda dsn: SnapshotInfo(demo=False))
+    body = client.get("/api/meta").json()
+    assert body["demo_trimmed"] is False
+    assert "全量" in body["note"]
+
+
+def test_meta_degrades_when_probe_fails(client, monkeypatch):
+    from sqlmate.execution.snapshot import SnapshotProbeError
+
+    def boom(dsn: str):
+        raise SnapshotProbeError("db down")
+
+    monkeypatch.setattr(app_module, "probe_snapshot", boom)
+    body = client.get("/api/meta").json()
+    assert body["demo_trimmed"] is None
+    assert body["snapshot_id"] is None

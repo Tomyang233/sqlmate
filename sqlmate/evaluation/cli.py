@@ -20,6 +20,7 @@ from typing import Any
 
 from sqlmate.agent.clarify.loop import MAX_TURNS
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
+from sqlmate.execution.snapshot import SnapshotProbeError, probe_snapshot
 from ..settings import get_settings
 from .dataset.dataset import SPLITS
 from .runner import TokenBudgetExceeded, evaluate_file
@@ -112,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save
+    _reject_demo_snapshot(settings.sqlmate_dsn, parser)
 
     created: list[Path] = []
     try:
@@ -163,6 +165,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"失败 {failed} 条，详见 {where}；不在此逐条转储。")
     return 0
+
+
+def _reject_demo_snapshot(dsn: str, parser: argparse.ArgumentParser) -> None:
+    """演示裁剪库只服务公网 Demo，不得产出 dev / test 的 EX 结论。"""
+    try:
+        info = probe_snapshot(dsn)
+    except SnapshotProbeError as exc:
+        print(f"警告：无法确认数据库快照（{exc}），按全量库继续。", file=sys.stderr)
+        return
+    if info.demo:
+        parser.error(
+            f"当前数据库是演示裁剪快照（{info.snapshot_id}），不能用于评测结论；"
+            "请把 SQLMATE_DSN 指回全量快照后重跑。"
+        )
 
 
 def _print_slice_summary(summary: dict[str, Any]) -> None:

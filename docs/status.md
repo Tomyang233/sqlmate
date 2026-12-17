@@ -1,10 +1,12 @@
 # 当前状态
 
-> 更新于 2026-12-14。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-17。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
-阶段 0–6 已完成，阶段 6 · M4 可视化通过验收门 G6：会话页完成
+阶段 0–6 已完成；阶段 7.0 接口与安全、7.1 数据库与部署的前五项已落地，
+7.1 的 CI 实跑与 G7 录屏仍待落地（[D19](decisions/d19.md)）。
+阶段 6 · M4 可视化通过验收门 G6：会话页完成
 「问 → 流式 → SQL → 表 → 图」，6.1 的一句话结论与表列溯源、6.2 能力证据页均已落地。
 证据页首屏是吸顶、不可折叠的边界声明，默认 3 块（我理解的问题 / 需要你确认 / 答案）
 配 4 个折叠组（A 追问 / B SQL 来源 / C 执行修复 / D 判定依据）；指标卡都带 run_id 与
@@ -15,16 +17,75 @@ M2+M3 组合 dev140 为 127/140、Ambiguous 27/35，未优于单独 M2，不设�
 验收指标与执行记录见 [阶段 4 历史](history/stage_4.md) 与
 [阶段 5 历史](history/stage_5.md)。test 继续封存，尚未进入最终评测。
 阶段 3 的 A2 未触发、A3 未启用，不阻塞后续工作。
-阶段 7 尚未开始；跨请求会话恢复与 LangGraph 引入归阶段 7
+阶段 7.0 接口与安全已完成：凭据仅由后端环境变量注入（`.env.example` 全占位符，
+扫描确认源码无硬编码密钥）；CORS 收紧为实际方法/头白名单；新增请求体大小限制
+（默认 16KB，超限 413）；全局异常处理器与 SSE worker 异常脱敏，响应不回传堆栈、
+SQL 或敏感配置，详情只写日志；按 IP + `session_id` 固定窗口限流（超限 429，带
+retry_after）与按 IP 每日 token 预算（超限返回 `budget_exhausted` SSE 事件，
+不静默重试，成功调用后回填实际 token）；在线路径透传沙箱 `statement_timeout_ms`
+与 `max_rows`（评测链路不传，默认口径不变）；证据页只读 dev 产物、限流但不计
+token 预算。限流计数提供 InMemory（本地单进程）与 PostgreSQL（`INSERT ... ON
+CONFLICT` 原子递增，多 worker / 重启一致）两种实现，建表脚本 `rate_counters`
+与 `olist_state` 可写角色入 `db/init/05_rate_limit.sql`。全量 pytest 通过、
+pyright 0 错误。跨请求会话恢复与 LangGraph 引入归阶段 7.3
 （[D16](decisions/d16.md)），评测链路不经过 graph。
+
+阶段 7.1 数据库与部署（前三项完成）：
+1. **有界连接池** [已验]：新增 `execution/pool.py`，按 DSN 复用进程级连接池，
+   `SQLMATE_POOL_MAX_SIZE` 限制并发连接、`SQLMATE_POOL_ACQUIRE_TIMEOUT_S` 控制获取超时
+   （超时转 `connection_error` 不重试）、`SQLMATE_CONNECT_TIMEOUT_S` 控建连；
+   `execute_sql` 改为每次显式 `set_config('statement_timeout', ...)`，池内连接复用不残留上一轮超时；
+   限流计数同样走该池。沙箱集成测试（含 `pg_sleep` 超时用例）在真实库上通过。
+   账号边界[已验]：`olist_ro` 只读 + `statement_timeout`，`olist_state` 仅 `rate_counters` 可写，
+   新增 `tests/unit/test_db_init_roles.py` 锁住这两条，改脚本会先失败。
+2. **演示裁剪库** [已验]：`scripts/build_demo_db.py` 按时间窗裁剪订单与引用行、
+   geolocation 按邮编聚合去重，导入后建索引并写单行 `demo_snapshot`（标识 / 规则 / 行数 / manifest 哈希）；
+   在临时 PG 容器上实跑，315,070 行、`probe_snapshot` 识别正确。`/api/meta` 返回快照标识，
+   前端顶部横幅明示「演示裁剪」（浏览器实测 PASS）；评测入口检测到裁剪库直接退出码 2 拒绝运行（实测）。
+3. **一键启动** [已验]：根 `docker-compose.yml`（include db/ + api + web）、`Dockerfile`
+   （uv 锁版本、2 worker、健康检查）、前端 `Dockerfile`（Node 20 构建 + nginx 静态站与 `/api` 反代）、
+   `README.md` 与 `docs/deployment.md`（初始化顺序 / 健康检查 / 停止 / 证书 / 回滚）。
+   `docker compose config`（根与 prod）通过；nginx 静态 + `/api` 反代、SSE 逐条到达实测通过。
+   2026-12-17 在干净数据卷上实跑 `docker compose up -d --build`：镜像构建成功、三服务健康、
+   全量数据导入（orders 99,441 / order_items 112,650），`/api/health` 与 `/api/meta` 正常。
+4. **CI/CD** [假设]：`.github/workflows/ci.yml`（uv sync --frozen → pytest → pyright，
+   前端 job 走 `vars.FRONTEND_REPOSITORY`，前端仓另有自己的 workflow）、
+   `.github/workflows/deploy.yml`（仅在 CI 于 main 成功后构建 GHCR 镜像并 SSH 部署，
+   写 `.last-good-tag`），`deploy/rollback.sh` 支持按上一版 tag 回滚。前端 checkout 统一使用
+   `FRONTEND_REPO_TOKEN`；SSH 配置不完整时部署步骤警告并跳过，不影响镜像发布。
+   仓库当前无 remote，未配置 secrets，流水线未实跑。
+5. **Nginx + HTTPS** [妥协]：`deploy/docker-compose.prod.yml` + `deploy/nginx/sqlmate.conf.template`
+   （80 跳 HTTPS、TLS 1.2/1.3、HSTS、`client_max_body_size 16k`、`/api` 关 `proxy_buffering`/
+   `proxy_cache`、读写超时 300s、`X-Accel-Buffering: no`）。SSE 已用本机 nginx 1.18 实链路验证，
+   公网域名 + 证书链路不再作为交付项。
+
+公网交付口径已按 [D19](decisions/d19.md) 改写：G7 不再要求固定域名的公网交互 Demo，必做项为
+「只读证据页静态托管 + README 一键启动 + 面试窗口临时隧道 + 录屏」。原因是域名要花钱、校园网
+通常封入站、用学校机器长期对外服务需另评估管理要求。证据页静态快照导出脚本
+`scripts/export_evidence.py` 与前端本地 JSON 回退已落地 [已验]（全量 pytest 与前端
+`tsc --noEmit` / `vite build` 通过）；公网证据页已发布到 Cloudflare Pages：
+`https://sqlmate-evidence.pages.dev`（4 个 dev run，快照 `generated_at` 2026-12-17T15:06:48+08:00，
+headless Chrome 实测 DOM 含边界声明、指标卡、配对比较与 3 个 dev 演示样本，`/api` 请求数为 0）。
+交互链路也已在干净数据卷上实测：`docker compose up -d --build` 三服务健康、全量数据导入
+（orders 99,441 / order_items 112,650），`cloudflared` HTTP/2 临时隧道下页面可打开、
+SSE 首事件 <1s，提问 → 澄清 → 恢复 → 24 行结果 → 折线图全链路通过。
+演示窗口结束后已收尾：隧道关闭（原地址返回 530）、`docker compose down` 完成，
+数据卷 `sqlmate_pgdata` 保留，下次 `docker compose up -d` 可直接复用、无需重新导数。
+尚未完成：G7 录屏、CI 实跑（仓库仍无 remote）。
 
 ## 下一步
 
-进入阶段 7：先做 7.0 接口与安全（API Key 后端化、CORS 白名单、限流 + 每日 token
-预算 + 超时、沙箱连独立只读库），再推进 7.1 部署与 7.3 会话恢复。收敛期间保持
-test 封存，所有数字继续可追到 run_id 与样本量。
+按 [D19](decisions/d19.md) 收口 7.1 的两件事：
+1. 配置 GitHub remote、`vars.FRONTEND_REPOSITORY` 与统一的 `FRONTEND_REPO_TOKEN` 后实跑 CI；
+   SSH 部署 secrets 与 `vars.PUBLIC_HOST` 仅在实际服务器发布时配置，缺失时 CD 自动跳过部署步骤；
+2. 补 G7 录屏：隧道链路已实测，原临时地址已关闭；面试前按 [deployment.md](deployment.md) 5.1
+   重开 `docker compose up -d` 与 `cloudflared` 隧道即可，数据卷已保留、无需重新导数。
+在有网络的环境补一次 `docker compose up -d --build` 验证镜像构建（2026-12-17 已通过）；证书签发与固定域名可选，不占路径。
+之后进入阶段 7.2 可观测性（结构化日志 + request_id、Sentry、成本看板、就绪检查）与
+7.3 编排层会话恢复。根 compose 已把限流切到 PG（`WEB_STATE_DSN`）；本地 `uvicorn` 直跑时仍需自行配置。
+对外长期开放前仍需修改 `olist_ro` / `olist_state` 初始密码。收敛期间保持 test 封存。
 
-阶段 0–5 的清单、验收门与易错点已迁至 `docs/history/stage_N.md`；`plan.md` 只保留
+阶段 0–6 的清单、验收门与易错点已迁至 `docs/history/stage_N.md`；`plan.md` 只保留
 目标、结论与链接，按「阅读入口」定位后读对应阶段段即可，不必整读。
 
 ## 已知问题
@@ -51,12 +112,29 @@ test 封存，所有数字继续可追到 run_id 与样本量。
 - 前端开发与构建需要 Node 20+，本机默认 Node 为 12，需先用 nvm 切换；
   启动命令见 [AGENTS.md](../AGENTS.md)。
 - 数据库重建后须同步只读账号密码与配置，避免沙箱认证失败。
+- 限流多 worker 一致性依赖 `WEB_STATE_DSN` 指向的 PG 计数表（`rate_counters`）；
+  未配置时降级为单进程内存计数，重启丢失且多 worker 限额被放大，仅可用于本地
+  开发，不满足公网验收。公网部署还需修改 `olist_state` 初始密码并填精确 CORS 域名。
+- 镜像构建曾受外网镜像源限制（ghcr.io 不可达、Docker Hub 限流）；2026-12-17 已实跑通过，
+  后续升级需同步 `Dockerfile` 的 `uv==0.12.16`。
+- 根与生产 compose 使用 `include`，要求 Docker Compose v2.20+；旧版本需改成
+  `-f db/docker-compose.yml -f docker-compose.yml` 组合启动。
+- 生产镜像从 GHCR 拉取（`API_IMAGE` / `WEB_IMAGE`），而根 compose 仍保留
+  `build:` 供本地构建；发布时以 `.env` 里的镜像变量为准，别混用两种来源。
+- 无固定域名与常驻主机：公网只提供只读证据页，交互 Demo 依赖面试窗口的临时隧道
+  （`*.trycloudflare.com`，地址每次重启变化、需提前开启）；固定域名可选，不作验收前提
+  （[D19](decisions/d19.md)）。
+- 证据页静态快照由 `scripts/export_evidence.py` 导出到前端 `public/evidence/`（已 gitignore），
+  页面在静态模式显示 `generated_at`；快照不会自动更新，新 run 落地后需重新导出、构建并
+  `npx wrangler pages deploy dist --project-name sqlmate-evidence` 重新发布
+  （当前公网地址 `https://sqlmate-evidence.pages.dev`）。
 
 ## 历史与协议入口
 
 - 历史：[阶段 0](history/stage_0.md) · [阶段 1](history/stage_1.md) ·
   [阶段 2](history/stage_2.md) · [阶段 3](history/stage_3.md) ·
-  [阶段 4](history/stage_4.md) · [阶段 5](history/stage_5.md)
+  [阶段 4](history/stage_4.md) · [阶段 5](history/stage_5.md) ·
+  [阶段 6](history/stage_6.md)
 - 规则与命令：[评测协议](evaluation.md) · [数据与数据库](data.md)
 - 架构：[总览](architecture.md) · [Agent 流程](architecture/agent-flow.md) ·
   [契约与运行约束](architecture/contracts.md)

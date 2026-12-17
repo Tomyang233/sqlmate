@@ -15,6 +15,7 @@ Olist 巴西电商数据集上的中文 Text-to-SQL Agent，目标是可复现�
 uv run pytest                              # 全部测试
 uv run python -m sqlmate.evaluation.cli     # smoke 评测（10 条）
 uv run uvicorn sqlmate.web.app:app --port 8000   # 后端 API
+docker compose up -d --build                # 一键启动 数据库 + 后端 + 前端（8080）
 cd ../sqlmate_frontend && npm run dev       # 前端（需 Node 20+，本机默认 12）
 ```
 
@@ -48,6 +49,13 @@ npm run dev -- --port 5173
 6. 测试集 `test` 封存，只允许最终版跑一次；few-shot 只能来自 dev。
 7. 换模型必须记录模型名、seed、温度；换 embedding 模型或维度必须重建向量索引。
 8. 不创建 `utils.py` / `common/` 这类垃圾桶模块，按职责命名。
+9. `status.md` 的「当前事项」以一行阶段标识开头（形如 `阶段 N.x`）。**该标识里的阶段号
+   `N` 一旦变化，先归档上一阶段、再写入新内容**：把「当前事项」中属于上一阶段的内容
+   汇总进 `docs/history/stage_N.md`（文件不存在则新建，编号连续、不合并跨阶段），
+   在「历史与协议入口」补链接，最后才写新阶段。顺序不可颠倒；跨仓库进行的阶段同样在
+   此时归档，素材不全处标 `[假设]` 并注明来源。
+   补充触发：实验结束、明确收尾、长时间等待前、跨天或更换会话前，若已存在尚未归档的
+   阶段性内容，同样按上述流程处理。归档结论标注 `[已验]` / `[妥协]` / `[假设]`。
 
 ## 编号与结构原则
 
