@@ -1,0 +1,39 @@
+# 生产部署（阶段 7.1）：在根 compose 之上加 Nginx HTTPS 反代。
+# 用法（服务器上）：
+#   cd deploy && SERVER_NAME=你在.env里填的域名 docker compose -f docker-compose.prod.yml up -d
+# 证书目录由 certbot 写入 certbot-certs 卷；首次签发见 docs/deployment.md。
+name: sqlmate
+
+include:
+  - path: ../docker-compose.yml
+
+services:
+  # 生产用 GHCR 镜像；本地演练不设变量时回落到本地构建的 tag
+  api:
+    image: ${API_IMAGE:-sqlmate-api:local}
+
+  web:
+    image: ${WEB_IMAGE:-sqlmate-web:local}
+
+  proxy:
+    image: nginx:1.27-alpine
+    environment:
+      # 只接受已填域名：未配置时 compose 直接报错，避免用占位域名上线
+      SERVER_NAME: ${SERVER_NAME:?请在环境或 .env 中设置 SERVER_NAME（部署域名）}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/sqlmate.conf.template:/etc/nginx/templates/sqlmate.conf.template:ro
+      - certbot-certs:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  certbot-certs:
+  certbot-www:

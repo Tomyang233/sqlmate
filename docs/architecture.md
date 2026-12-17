@@ -65,7 +65,9 @@ sqlmate/
 │       └── loop.py             不依赖 gold/EX 的有界修复循环
 ├── execution/
 │   ├── schema.py              9 表结构与 schema 文本
-│   └── sandbox.py             唯一 SQL 执行出口
+│   ├── sandbox.py             唯一 SQL 执行出口
+│   ├── pool.py                有界连接池：并发上限、建连 / 获取超时
+│   └── snapshot.py            快照标识探测：区分全量库与演示裁剪库
 └── evaluation/
     ├── cli.py                 命令行参数与汇总展示
     ├── runner.py              批量调度、样本选择与续跑
@@ -99,7 +101,21 @@ sqlmate/
     ├── charts.py              结果集 → 柱 / 折 / 饼 / 表（规则优先、LLM 兜底）
     ├── explain.py             一句话结论与 SQL 表列溯源（确定性，不调模型）
     ├── evidence.py            能力证据页聚合：只读 artifacts/runs/，含配对比较
+    ├── security.py            限流 / 每日 token 预算：InMemory + PG 计数、IP 取数
     └── stream.py              SSE 帧与结果集序列化
+```
+
+部署与镜像：
+
+```text
+Dockerfile                 api 镜像（uv 锁版本安装，2 worker）
+docker-compose.yml         一键启动：postgres（include db/）+ api + web
+db/docker-compose.yml      数据库单服务（本地只调库时用，与根 compose 二选一）
+sqlmate_frontend/Dockerfile 前端镜像（Node 20 构建 + nginx 静态站与 /api 反代）
+deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
+                           生产：HTTPS 反代，SSE 关闭代理缓冲、读写超时 300s
+.github/workflows/ci.yml   pytest + pyright（前端仓另有自己的 workflow）
+.github/workflows/deploy.yml  仅 CI 通过后发布 GHCR 镜像并 SSH 部署，保留上一版 tag
 ```
 
 前端独立为同级目录 `sqlmate_frontend/`（React + TS + Vite + ECharts），
@@ -117,6 +133,12 @@ sqlmate/
 不重跑沙箱；在线跨请求恢复归阶段 7 的服务层图编排（[D16](decisions/d16.md)）。两个能力目录的
 `__init__.py` 仅标识包，调用方直接导入具体职责模块。
 
+数据库访问统一经 `execution/pool.py` 的有界连接池（在线与评测共用），池大小与获取超时
+来自配置；`execution/sandbox.py` 仍是唯一 SQL 出口，逐次设置 `statement_timeout` 后执行，
+因此池内连接复用不会残留上一轮的语句超时。`execution/snapshot.py` 只做一次只读元数据探测，
+用于区分全量快照与演示裁剪库，`demo_snapshot` 不在沙箱表白名单内，模型 SQL 访问不到它。
+部署形态与反代参数见 [部署手册](deployment.md)。
+
 | CLI 开关 | 单题调用路径 |
 |---|---|
 | 均关闭 | `single_case.evaluate_one` → `agent.turn.run_turn` |
@@ -128,23 +150,23 @@ sqlmate/
 
 ## 调用链
 
-详见 [迁移后的章节](architecture/agent-flow.md#%E8%B0%83%E7%94%A8%E9%93%BE)。
+详见 [Agent 运行流程](architecture/agent-flow.md#agent-运行流程)。
 
 ## 显式状态与上下文隔离
 
-详见 [迁移后的章节](architecture/contracts.md#%E6%98%BE%E5%BC%8F%E7%8A%B6%E6%80%81%E4%B8%8E%E4%B8%8A%E4%B8%8B%E6%96%87%E9%9A%94%E7%A6%BB)。
+详见 [显式状态与上下文隔离](architecture/contracts.md#显式状态与上下文隔离)。
 
 ## 模块边界与数据契约
 
-详见 [迁移后的章节](architecture/contracts.md#%E6%A8%A1%E5%9D%97%E8%BE%B9%E7%95%8C%E4%B8%8E%E6%95%B0%E6%8D%AE%E5%A5%91%E7%BA%A6)。
+详见 [模块边界与数据契约](architecture/contracts.md#模块边界与数据契约)。
 
 ## 执行安全与数据集闸门
 
-详见 [迁移后的章节](architecture/contracts.md#%E6%89%A7%E8%A1%8C%E5%AE%89%E5%85%A8%E4%B8%8E%E6%95%B0%E6%8D%AE%E9%9B%86%E9%97%B8%E9%97%A8)。
+详见 [执行安全与数据集闸门](architecture/contracts.md#执行安全与数据集闸门)。
 
 ## 产物、续跑与实验对照
 
-详见 [迁移后的章节](architecture/contracts.md#%E4%BA%A7%E7%89%A9%E7%BB%AD%E8%B7%91%E4%B8%8E%E5%AE%9E%E9%AA%8C%E5%AF%B9%E7%85%A7)。
+详见 [产物、续跑与实验对照](architecture/contracts.md#产物续跑与实验对照)。
 
 ## 尚未实现的边界
 

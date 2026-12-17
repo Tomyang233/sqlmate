@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from sqlmate.evaluation.adjudication.compare import compare_result_sets
-from sqlmate.execution.sandbox import SandboxResult, execute_sql
+from sqlmate.execution.sandbox import ExecKwargs, SandboxResult, execute_sql
 from sqlmate.llm import create_chat_model
 from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_SLOTS,
@@ -293,8 +293,14 @@ def detect_ambiguity(
     sql_model: Any | None = None,
     business_semantics: bool = False,
     customer_unique_id: str | None = None,
+    statement_timeout_ms: int | None = None,
+    max_rows: int | None = None,
 ) -> DetectionResult:
-    """检测问题是否需要澄清；任何异常都降级为不追问。"""
+    """检测问题是否需要澄清；任何异常都降级为不追问。
+
+    ``statement_timeout_ms`` / ``max_rows`` 仅在线服务层覆盖沙箱默认；评测链路
+    不传，保持既有执行口径不变。
+    """
     started = time.perf_counter()
     tokens = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
@@ -390,6 +396,11 @@ def detect_ambiguity(
 
     options = build_question(slot).options
     candidates: list[Candidate] = []
+    exec_kwargs: ExecKwargs = {}
+    if statement_timeout_ms is not None:
+        exec_kwargs["statement_timeout_ms"] = statement_timeout_ms
+    if max_rows is not None:
+        exec_kwargs["max_rows"] = max_rows
     for option in options:
         guidance = _CANDIDATE_INSTRUCTIONS.get(slot, {}).get(option.id, "")
         try:
@@ -417,7 +428,7 @@ def detect_ambiguity(
 
         calls += 1
         _merge_tokens(tokens, generation.tokens)
-        result = execute_sql(generation.sql)
+        result = execute_sql(generation.sql, **exec_kwargs)
         candidates.append(
             Candidate(
                 option_id=option.id,

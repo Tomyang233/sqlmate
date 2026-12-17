@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.162.5",
     "langchain>=1.4.10",
     "langchain-openai>=1.7.4",
+    "psycopg-pool>=3.2",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.15.0",
     "sqlglot>=25",

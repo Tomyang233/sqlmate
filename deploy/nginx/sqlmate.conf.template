@@ -1,0 +1,87 @@
+# 生产反代（阶段 7.1）：HTTPS + SSE 反代。
+# 由 nginx 官方镜像的 envsubst 渲染：只需提供 SERVER_NAME（部署域名），
+# 例如 SERVER_NAME=demo.example.com，证书路径随之变成 /etc/letsencrypt/live/demo.example.com/。
+#
+# SSE 关键点：/api/ 关闭 proxy_buffering、关闭缓存、读写超时 300s；
+# 后端心跳间隔 15s，超时若小于心跳会把流式响应掐断。
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream sqlmate_api {
+    server api:8000;
+    keepalive 16;
+}
+
+upstream sqlmate_web {
+    server web:80;
+    keepalive 8;
+}
+
+server {
+    listen 80;
+    server_name ${SERVER_NAME};
+
+    # certbot webroot 续期 + 其余全部跳 HTTPS
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+
+    ssl_certificate     /etc/letsencrypt/live/${SERVER_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SERVER_NAME}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1h;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+
+    # 与后端 WEB_REQUEST_MAX_BYTES（16KB）对齐，超出在边缘就拒绝
+    client_max_body_size 16k;
+    server_tokens off;
+
+    # 静态首页与资源由前端容器提供
+    location / {
+        proxy_pass http://sqlmate_web;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # API 与 SSE：不缓冲、不缓存，读写超时覆盖心跳（15s）与一轮最长生成
+    location /api/ {
+        proxy_pass http://sqlmate_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_set_header X-Accel-Buffering no;
+
+        # 限流与预算在后端按 IP 计，反代必须透传真实 IP（WEB_TRUST_PROXY=true）
+        proxy_connect_timeout 5s;
+    }
+}

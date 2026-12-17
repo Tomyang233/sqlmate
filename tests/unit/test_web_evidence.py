@@ -504,3 +504,17 @@ def test_evidence_api_returns_404_and_400(tmp_path: Path, monkeypatch):
 
     traversal = client.get("/api/evidence", params={"run_id": "../20260101_a"})
     assert traversal.status_code == 400
+
+
+def test_evidence_api_excludes_test_samples_from_public_response(tmp_path: Path, monkeypatch):
+    """公网入口不得展示 test 封存样本：即使产物里混入 test 记录也被过滤。"""
+    _write_run(
+        tmp_path, "20260101_a",
+        records=[_record("clear_001", split="dev"), _record("edge_001", split="test")],
+    )
+    client = _client(monkeypatch, tmp_path)
+    response = client.get("/api/evidence", params={"run_id": "20260101_a"})
+    assert response.status_code == 200
+    demo_ids = [demo["id"] for demo in response.json()["demos"]]
+    assert "clear_001" in demo_ids
+    assert "edge_001" not in response.text
