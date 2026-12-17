@@ -25,6 +25,11 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      # GHCR 要求镜像路径全小写，GitHub 用户名可能含大写
+      - name: Normalize image repository
+        id: image-repository
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
@@ -39,8 +44,8 @@ jobs:
           file: Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}/api:sha-${{ github.event.workflow_run.head_sha }}
-            ghcr.io/${{ github.repository }}/api:latest
+            ghcr.io/${{ steps.image-repository.outputs.name }}/api:sha-${{ github.event.workflow_run.head_sha }}
+            ghcr.io/${{ steps.image-repository.outputs.name }}/api:latest
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
@@ -56,6 +61,10 @@ jobs:
           token: ${{ secrets.FRONTEND_REPO_TOKEN || github.token }}
           path: frontend
 
+      - name: Normalize image repository
+        id: image-repository
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
@@ -70,8 +79,8 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}/web:sha-${{ github.event.workflow_run.head_sha }}
-            ghcr.io/${{ github.repository }}/web:latest
+            ghcr.io/${{ steps.image-repository.outputs.name }}/web:sha-${{ github.event.workflow_run.head_sha }}
+            ghcr.io/${{ steps.image-repository.outputs.name }}/web:latest
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
@@ -87,6 +96,10 @@ jobs:
       SSH_KEY: ${{ secrets.SSH_KEY }}
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
     steps:
+      - name: Normalize image repository
+        id: image-repository
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       # secrets 不能直接用于 job if；通过 job env 在步骤级判断，缺配置时保持 CD 绿色
       - name: Skip when SSH is not configured
         if: env.SSH_HOST == '' || env.SSH_USER == '' || env.SSH_KEY == '' || env.DEPLOY_PATH == ''
@@ -105,8 +118,8 @@ jobs:
             cd "${{ secrets.DEPLOY_PATH }}"
 
             SHA="${{ github.event.workflow_run.head_sha }}"
-            API_IMAGE="ghcr.io/${{ github.repository }}/api:sha-${SHA}"
-            WEB_IMAGE="ghcr.io/${{ github.repository }}/web:sha-${SHA}"
+            API_IMAGE="ghcr.io/${{ steps.image-repository.outputs.name }}/api:sha-${SHA}"
+            WEB_IMAGE="ghcr.io/${{ steps.image-repository.outputs.name }}/web:sha-${SHA}"
 
             # 记录当前可用版本，回滚脚本读它
             if grep -q '^API_IMAGE=' .env; then
