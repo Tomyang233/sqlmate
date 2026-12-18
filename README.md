@@ -43,7 +43,8 @@ workspace/
 cp .env.example .env          # 填 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
 docker compose up -d --build  # 依次启动 postgres → api → web
 docker compose ps             # 三个服务都应是 healthy / running
-curl -s localhost:8080/api/health
+curl -s localhost:8080/api/health/live   # 存活；就绪用 /api/health/ready
+uv run python scripts/preflight.py       # 交付前自检：沙箱只读、计数器、会话库与模型配置
 ```
 
 - 会话页：<http://localhost:8080/#/chat>；能力证据页：<http://localhost:8080/#/evidence>
@@ -52,7 +53,8 @@ curl -s localhost:8080/api/health
 初始化顺序（`db/init/` 按文件名执行，只在数据卷为空时跑）：
 
 1. `01_schema.sql` 建表 → 2. `02_load.sql` COPY 全量 CSV → 3. `03_indexes.sql` 建索引与外键
-→ 4. `04_roles.sql` 只读账号 `olist_ro` → 5. `05_rate_limit.sql` 限流表与可写账号 `olist_state`。
+→ 4. `04_roles.sql` 只读账号 `olist_ro` → 5. `05_rate_limit.sql` 限流表与可写账号 `olist_state`
+→ 6. `06_web_metrics.sql` 请求 / 成本指标表（看板用）。
 
 `02_load.sql` 读取 `data/raw/` 与 `data/derived/`（派生城市列由 `scripts/normalize_olist.py` 生成）；
 两个目录都以只读方式挂进数据库容器。首次导入约 155 万行，`docker compose ps` 显示 healthy 后即可用。

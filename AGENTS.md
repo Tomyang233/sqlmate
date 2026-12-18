@@ -14,6 +14,7 @@ Olist 巴西电商数据集上的中文 Text-to-SQL Agent，目标是可复现�
 ```bash
 uv run pytest                              # 全部测试
 uv run python -m sqlmate.evaluation.cli     # smoke 评测（10 条）
+uv run python scripts/preflight.py          # 交付前自检（不调模型、不写业务数据）
 uv run uvicorn sqlmate.web.app:app --port 8000   # 后端 API
 docker compose up -d --build                # 一键启动 数据库 + 后端 + 前端（8080）
 cd ../sqlmate_frontend && npm run dev       # 前端（需 Node 20+，本机默认 12）

@@ -1,8 +1,9 @@
-"""进程内会话存储（阶段 6.0）。
+"""进程内会话存储（阶段 6.0；阶段 7.3 起作为图入口的对照实现保留）。
 
 会话只保存当前进程的问答上下文：待答澄清、上次问题与身份、已完成的轮次结果。
-刷新页面、服务重启或多 worker 下都会丢失，这是阶段 6 的显式边界；跨请求持久化
-恢复归阶段 7 的服务层图编排（D16），本模块不引入任何图框架。
+配置 ``SESSION_DSN`` 时在线入口改用 ``session_graph``（LangGraph + PG checkpointer），
+刷新 / 重启 / 多 worker 可恢复；本模块则作为未配置时的降级实现，同时也是
+双实现 A/B 的对照侧。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, TypeGuard
 
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
@@ -24,19 +25,23 @@ MAX_SESSION_ID_LENGTH = 64
 
 @dataclass(frozen=True)
 class PendingClarification:
-    """一次等待用户作答的澄清；``detection`` 供第二轮请求复用同一检测结论。"""
+    """一次等待用户作答的澄清。
+
+    内存实现（阶段 6）用 ``detection`` 复用同一检测结论；图实现（阶段 7.3）的
+    检测结论在 checkpointer 里，``detection`` 为 None，只用于下发 SSE 载荷。
+    """
 
     slot: ClarificationSlot
     question: str
     options: list[dict[str, str]]
     default_option_id: str
-    detection: DetectionResult
+    detection: DetectionResult | None
 
     @classmethod
     def from_question(
         cls,
         question: ClarificationQuestion,
-        detection: DetectionResult,
+        detection: DetectionResult | None = None,
     ) -> "PendingClarification":
         return cls(
             slot=question.slot,
@@ -103,7 +108,7 @@ class SessionStore:
 
             new_id = (
                 session_id
-                if session_id is not None and _valid_id(session_id)
+                if session_id is not None and valid_session_id(session_id)
                 else uuid.uuid4().hex[:12]
             )
             if new_id in self._sessions:
@@ -175,7 +180,8 @@ class SessionStore:
             self._sessions.pop(session_id, None)
 
 
-def _valid_id(session_id: str | None) -> bool:
+def valid_session_id(session_id: str | None) -> TypeGuard[str]:
+    """会话 id 白名单：只允许字母数字与 ``-`` / ``_``，限制长度。"""
     if not session_id:
         return False
     if len(session_id) > MAX_SESSION_ID_LENGTH:
@@ -189,4 +195,5 @@ __all__ = [
     "PendingClarification",
     "Session",
     "SessionStore",
+    "valid_session_id",
 ]

@@ -12,7 +12,9 @@ from sqlmate.agent.clarify.loop import (
     TERM_DEGRADED,
     TERM_MAX_TURNS,
     TERM_NO_CLARIFY,
+    continue_after_choice,
     run_clarification,
+    run_first_turn,
 )
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.generate import Generation
@@ -444,3 +446,64 @@ def test_precomputed_non_divergent_detection_keeps_baseline(monkeypatch):
     assert result.terminated_reason == TERM_NO_CLARIFY
     assert len(result.turns) == 1
     assert called["n"] == 0
+
+
+def test_staged_resume_matches_single_call_without_rerunning_first_turn(monkeypatch):
+    """图编排续跑：首轮只生成一次，续跑结果与单请求回调式一致（轨迹分两段）。"""
+    _patch_detect(monkeypatch, _divergent())
+    staged_gen = _RecordingGenerator()
+    monkeypatch.setattr(loop_module, "generate_sql", staged_gen)
+    _patch_execute(monkeypatch)
+
+    first = run_first_turn("销售总额是多少？")
+    assert first.result is None
+    assert first.question is not None
+    assert first.question.slot == "sales_amount"
+    assert len(staged_gen.clarifications) == 1  # 首轮只生成一次
+
+    staged = continue_after_choice("销售总额是多少？", first, "with_freight")
+    assert len(staged_gen.clarifications) == 2  # 只追加澄清轮
+    assert staged.terminated_reason == TERM_CLARIFIED
+
+    callback_gen = _RecordingGenerator()
+    monkeypatch.setattr(loop_module, "generate_sql", callback_gen)
+    callback_path = run_clarification(
+        "销售总额是多少？",
+        answer_callback=lambda q: "with_freight",
+    )
+
+    staged_payload = staged.to_dict()
+    staged_payload.pop("state_history")
+    callback_payload = callback_path.to_dict()
+    callback_payload.pop("state_history")
+    assert staged_payload == callback_payload
+
+
+def test_staged_resume_replays_terminal_first_turn_without_regeneration(monkeypatch):
+    """首轮已终态时续跑直接复用结果，不触发任何额外生成。"""
+    _patch_detect(monkeypatch, _no_clarify())
+    gen = _RecordingGenerator()
+    monkeypatch.setattr(loop_module, "generate_sql", gen)
+    _patch_execute(monkeypatch)
+
+    first = run_first_turn("销售总额是多少？")
+    assert first.result is not None
+    assert first.question is None
+
+    replayed = continue_after_choice("销售总额是多少？", first, "with_freight")
+    assert replayed is first.result
+    assert len(gen.clarifications) == 1
+
+
+def test_staged_resume_degrades_on_invalid_option_without_second_generation(monkeypatch):
+    _patch_detect(monkeypatch, _divergent())
+    gen = _RecordingGenerator()
+    monkeypatch.setattr(loop_module, "generate_sql", gen)
+    _patch_execute(monkeypatch)
+
+    first = run_first_turn("销售总额是多少？")
+    result = continue_after_choice("销售总额是多少？", first, "not_an_option")
+
+    assert result.terminated_reason == TERM_DEGRADED
+    assert result.final_turn == 1
+    assert len(gen.clarifications) == 1

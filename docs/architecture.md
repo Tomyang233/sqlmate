@@ -23,6 +23,8 @@ sqlmate/execution/ 沙箱与 schema
 sqlmate/agent/     SQL 生成、澄清、自修复运行内核
 sqlmate/evaluation/ EX 比较、评测循环、CLI
 sqlmate/web/       API、SSE 与图表转换（前端独立在 sqlmate_frontend/）
+sqlmate/observability/ 请求上下文、结构化日志、Sentry 与运行指标
+sqlmate/orchestration/ 在线会话图编排与 PG checkpointer（仅在线入口，D16）
 tests/unit/        单元测试
 tests/integration/ 需要真实数据库的测试
 artifacts/runs/    每次评测产物（gitignore）
@@ -97,12 +99,37 @@ sqlmate/
 sqlmate/
 └── web/
     ├── app.py                 API 路由、CORS、SSE 事件与澄清续跑
-    ├── session.py             进程内会话（TTL、容量、待答澄清）
+    ├── session.py             进程内会话（TTL、容量、待答澄清；未配置图入口时的降级实现）
+    ├── session_graph.py       图入口：thread_id 映射、interrupt / resume、结构化错误与清理节流
     ├── charts.py              结果集 → 柱 / 折 / 饼 / 表（规则优先、LLM 兜底）
     ├── explain.py             一句话结论与 SQL 表列溯源（确定性，不调模型）
     ├── evidence.py            能力证据页聚合：只读 artifacts/runs/，含配对比较
     ├── security.py            限流 / 每日 token 预算：InMemory + PG 计数、IP 取数
+    ├── health.py              存活 / 就绪探针：业务库、状态存储、会话恢复库与证据目录
     └── stream.py              SSE 帧与结果集序列化
+```
+
+可观测能力独立成包（跨 web / agent / execution 使用，评测 runner 不导入）：
+
+```text
+sqlmate/
+└── observability/
+    ├── context.py             请求上下文：request_id / session / 轮次 / token 用量
+    ├── logging.py             JSON 日志、上下文注入与统一脱敏
+    ├── middleware.py          request_id 透传与回写、请求日志、指标落盘
+    ├── sentry.py              可选 Sentry：无 DSN 禁用，上报前清敏感字段
+    ├── metrics.py             请求级指标写入 state 库（无库退化为不落盘）
+    └── summary.py             看板聚合：请求 / P95 / 拦截 / token 成本与预算对账
+```
+
+在线会话图编排（阶段 7.3，仅在线入口；`evaluation/` 与 `agent/` 不得导入）：
+
+```text
+sqlmate/
+└── orchestration/
+    ├── state.py               GraphState 与首轮 / 结果的可序列化编解码（含 execution）
+    ├── graph.py               会话图：run_first_turn → interrupt → continue_after_choice
+    └── checkpointer.py        PG checkpointer 工厂、迁移版本校验、就绪探针与过期清理
 ```
 
 部署与镜像：
@@ -130,7 +157,10 @@ deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
 `evaluation/runner.py`。`web/app.py` 是在线会话控制器：只消费运行内核与
 `ClarifyResult` 序列化契约，不接入 runner，也不恢复已废弃的 pipeline 入口；
 `web/evidence.py` 是只读证据聚合，只认 `artifacts/runs/` 的落盘产物，不调模型、
-不重跑沙箱；在线跨请求恢复归阶段 7 的服务层图编排（[D16](decisions/d16.md)）。两个能力目录的
+不重跑沙箱；在线跨请求恢复归阶段 7 的服务层图编排（[D16](decisions/d16.md)）。
+`web/app.py` 外层挂 `observability/middleware.py`：统一生成 / 回写 `request_id`，
+请求结束写一条结构化日志并把指标交给 `observability/metrics.py` 落 state 库；
+`/api/metrics/summary` 只读聚合，不调用模型。两个能力目录的
 `__init__.py` 仅标识包，调用方直接导入具体职责模块。
 
 数据库访问统一经 `execution/pool.py` 的有界连接池（在线与评测共用），池大小与获取超时
@@ -173,11 +203,13 @@ deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
 | 计划位置 | 待实现能力 |
 |---|---|
 | 阶段 3 的条件实验 | schema 检索、向量索引、外键补全与可选 few-shot；满足触发条件后再实现 |
-| 阶段 7（M5） | API / SSE、登录与权限隔离、限流、部署与可观测性；跨请求会话恢复（LangGraph checkpointer，[D16](decisions/d16.md)） |
+| 阶段 7（M5） | 登录与权限隔离、固定域名与长期在线服务（[D19](decisions/d19.md)） |
 
 澄清失败回退和 SQL 自修复均已实现：前者选择已有基线轮，后者基于执行错误生成新 SQL。
-会话控制器已在 `web/app.py` 提供进程内版本：澄清追问通过 `/api/ask` 与
-`/api/answer` 两个请求续跑，但状态不落盘，刷新 / 重启 / 多 worker 后不可恢复。
-持久化 checkpoint 与等待真实用户作答后的跨请求恢复统一归阶段 7
-（[D16](decisions/d16.md)），不进入评测链路。
+在线会话控制器有两个实现，由 `SESSION_DSN` 切换：配置时 `web/session_graph.py` 走
+`orchestration/` 的图与 PG checkpointer（`session_id` 映射 `thread_id`，
+`interrupt` / `Command(resume=option_id)` 承接作答，恢复不重跑检测与首轮生成）；
+未配置时 `web/session.py` 的进程内 `SessionStore` 承担同一套 SSE 契约，刷新 / 重启 /
+多 worker 后不可恢复。两条路径的对照实验见 `scripts/orchestration_ab.py`（只跑 dev、
+脚本化作答、不算 EX）。图编排不进入评测链路（[D16](decisions/d16.md)）。
 检测比较器的包归属仍是已知依赖边界；上述目录归并没有改变其位置。

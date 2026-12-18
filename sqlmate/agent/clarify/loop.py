@@ -125,6 +125,21 @@ class ClarifyResult:
         }
 
 
+@dataclass(frozen=True)
+class FirstTurn:
+    """首轮（检测 + 基线生成）结果，供图编排在中断前持久化。
+
+    ``question`` 非 None 表示命中歧义、等待作答；``result`` 非 None 表示首轮即终态。
+    续跑时把本对象交给 :func:`continue_after_choice`，不再重跑检测与 turn 1，
+    避免恢复路径重复模型调用或改写已有结论。
+    """
+
+    detection: DetectionResult | None
+    turn: ClarifyTurn
+    question: ClarificationQuestion | None
+    result: ClarifyResult | None
+
+
 def run_clarification(
     question: str,
     *,
@@ -150,12 +165,68 @@ def run_clarification(
     ``on_phase`` 在每次状态转移后回调，供服务层推送 SSE 进度，不参与选答路由。
     ``statement_timeout_ms`` / ``max_rows`` 仅在线服务层覆盖沙箱默认；评测链路
     不传，保持既有执行口径不变。
+
+    实现拆成 :func:`run_first_turn` 与 :func:`continue_after_choice`：单请求回调式
+    调用与图编排的中断 / 恢复共用同一内核，行为与轨迹不变。
     """
+    state = AgentState(on_transition=on_phase)
+    first = run_first_turn(
+        question,
+        sql_model=sql_model,
+        fast_model=fast_model,
+        business_semantics=business_semantics,
+        customer_unique_id=customer_unique_id,
+        max_turns=max_turns,
+        detection=detection,
+        on_phase=on_phase,
+        statement_timeout_ms=statement_timeout_ms,
+        max_rows=max_rows,
+        state=state,
+    )
+    if first.result is not None:
+        return first.result
+    question_obj = first.question
+    assert question_obj is not None  # 非终态首轮必有待作答问题
+
+    # 用户作答：异常 / None / 非法 id 一律视为弃权
+    answer: str | None = None
+    try:
+        answer = answer_callback(question_obj)
+    except Exception:
+        answer = None
+
+    return continue_after_choice(
+        question,
+        first,
+        answer,
+        sql_model=sql_model,
+        business_semantics=business_semantics,
+        customer_unique_id=customer_unique_id,
+        max_turns=max_turns,
+        statement_timeout_ms=statement_timeout_ms,
+        max_rows=max_rows,
+        state=state,
+    )
+
+
+def run_first_turn(
+    question: str,
+    *,
+    sql_model: Any | None = None,
+    fast_model: Any | None = None,
+    business_semantics: bool = True,
+    customer_unique_id: str | None = None,
+    max_turns: int = MAX_TURNS,
+    detection: DetectionResult | None = None,
+    on_phase: Callable[[AgentPhase], None] | None = None,
+    statement_timeout_ms: int | None = None,
+    max_rows: int | None = None,
+    state: AgentState | None = None,
+) -> FirstTurn:
+    """检测 + 基线生成（turn 1）；命中歧义时停在待作答状态并转入 CLARIFYING。"""
     if max_turns < 1:
         raise ValueError("max_turns 必须 >= 1")
-
-    state = AgentState(on_transition=on_phase)
-    turns: list[ClarifyTurn] = []
+    state = state if state is not None else AgentState(on_transition=on_phase)
 
     # 1. 检测歧义；任何异常降级为不追问（detection=None）
     if detection is None:
@@ -173,8 +244,6 @@ def run_clarification(
         except Exception:
             detection = None
 
-    should_clarify = detection is not None and detection.should_clarify
-
     # 2. 基线生成（turn 1，无澄清）—— 始终执行，对应 EX@first
     base_turn = _generate_turn(
         turn_no=1,
@@ -190,84 +259,89 @@ def run_clarification(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
     )
-    turns.append(base_turn)
-    final_turn = 1
 
-    if not should_clarify or detection is None:
-        return ClarifyResult(
-            question=question,
-            turns=tuple(turns),
-            final_turn=final_turn,
+    # 3. 不追问 / 达到轮次上限 / 缺槽位 → 首轮即终态
+    if detection is None or not detection.should_clarify:
+        return FirstTurn(
             detection=detection,
-            business_semantics=business_semantics,
-            max_turns=max_turns,
-            terminated_reason=TERM_NO_CLARIFY,
-            state_history=state.finish(),
+            turn=base_turn,
+            question=None,
+            result=_finished(question, (base_turn,), 1, detection, business_semantics,
+                             max_turns, TERM_NO_CLARIFY, state),
         )
 
-    # 3. 达到轮次上限（如 max_turns=1 的消融）→ 不澄清
-    if len(turns) >= max_turns:
-        return ClarifyResult(
-            question=question,
-            turns=tuple(turns),
-            final_turn=final_turn,
+    # 达到轮次上限（如 max_turns=1 的消融）→ 不澄清
+    if max_turns <= 1:
+        return FirstTurn(
             detection=detection,
-            business_semantics=business_semantics,
-            max_turns=max_turns,
-            terminated_reason=TERM_MAX_TURNS,
-            state_history=state.finish(),
+            turn=base_turn,
+            question=None,
+            result=_finished(question, (base_turn,), 1, detection, business_semantics,
+                             max_turns, TERM_MAX_TURNS, state),
         )
 
     state.transition(AgentPhase.CLARIFYING)
-    slot = detection.slot
-    if slot is None:
+    if detection.slot is None:
         # should_clarify 为 True 时 slot 必有值；防御性兜底
-        return ClarifyResult(
-            question=question,
-            turns=tuple(turns),
-            final_turn=final_turn,
+        return FirstTurn(
             detection=detection,
-            business_semantics=business_semantics,
-            max_turns=max_turns,
-            terminated_reason=TERM_DEGRADED,
-            state_history=state.finish(),
+            turn=base_turn,
+            question=None,
+            result=_finished(question, (base_turn,), 1, detection, business_semantics,
+                             max_turns, TERM_DEGRADED, state),
         )
+    return FirstTurn(
+        detection=detection,
+        turn=base_turn,
+        question=build_question(detection.slot),
+        result=None,
+    )
 
-    question_obj = build_question(slot)
 
-    # 用户作答：异常 / None / 非法 id 一律视为弃权
-    answer: str | None = None
-    try:
-        answer = answer_callback(question_obj)
-    except Exception:
-        answer = None
+def continue_after_choice(
+    question: str,
+    first: FirstTurn,
+    option_id: str | None,
+    *,
+    sql_model: Any | None = None,
+    business_semantics: bool = True,
+    customer_unique_id: str | None = None,
+    max_turns: int = MAX_TURNS,
+    on_phase: Callable[[AgentPhase], None] | None = None,
+    statement_timeout_ms: int | None = None,
+    max_rows: int | None = None,
+    state: AgentState | None = None,
+) -> ClarifyResult:
+    """用首轮结论续跑：不重跑检测与 turn 1，非法作答保守回退基线。
+
+    独立调用（``state=None``，如图节点）只记录本段轨迹、不补全首轮状态历史；
+    传入首轮的状态机则续写同一轨迹，与单请求路径一致。
+    """
+    if first.result is not None:
+        return first.result
+    question_obj = first.question
+    assert question_obj is not None  # 非终态首轮必有待作答问题
+    shared_state = state is not None
+    state = state if state is not None else AgentState(on_transition=on_phase)
 
     selected = (
-        next((o for o in question_obj.options if o.id == answer), None)
-        if answer is not None
+        next((o for o in question_obj.options if o.id == option_id), None)
+        if option_id is not None
         else None
     )
     if selected is None:
-        return ClarifyResult(
-            question=question,
-            turns=tuple(turns),
-            final_turn=final_turn,
-            detection=detection,
-            business_semantics=business_semantics,
-            max_turns=max_turns,
-            terminated_reason=TERM_DEGRADED,
-            state_history=state.finish(),
-        )
+        return _finished(question, (first.turn,), 1, first.detection, business_semantics,
+                         max_turns, TERM_DEGRADED, state, finish=shared_state)
 
     # 4. 澄清后重生成（turn 2）
-    clarification = ClarificationContext(slot, selected.id).to_prompt()
+    clarification = ClarificationContext(question_obj.slot, selected.id).to_prompt()
     clar_turn = _generate_turn(
         turn_no=2,
         question=question,
         model=sql_model,
-        asked_slot=slot,
+        asked_slot=question_obj.slot,
         options=question_obj.options,
-        answer=answer,
+        answer=selected.id,
         clarification=clarification,
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
@@ -275,25 +349,38 @@ def run_clarification(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
     )
-    turns.append(clar_turn)
 
     if clar_turn.execution_ok:
-        final_turn = 2
-        terminated = TERM_CLARIFIED
-    else:
-        # 澄清生成执行失败 → 保守回退基线，不让澄清把正确答案搞砸
-        final_turn = 1
-        terminated = TERM_DEGRADED
+        return _finished(question, (first.turn, clar_turn), 2, first.detection,
+                         business_semantics, max_turns, TERM_CLARIFIED, state, finish=shared_state)
+    # 澄清生成执行失败 → 保守回退基线，不让澄清把正确答案搞砸
+    return _finished(question, (first.turn, clar_turn), 1, first.detection,
+                     business_semantics, max_turns, TERM_DEGRADED, state, finish=shared_state)
 
+
+def _finished(
+    question: str,
+    turns: tuple[ClarifyTurn, ...],
+    final_turn: int,
+    detection: DetectionResult | None,
+    business_semantics: bool,
+    max_turns: int,
+    terminated_reason: str,
+    state: AgentState,
+    *,
+    finish: bool = True,
+) -> ClarifyResult:
+    """收尾成结果对象；``finish`` 为 False 时保留未结束的本段轨迹。"""
+    state_history = state.finish() if finish else state.history
     return ClarifyResult(
         question=question,
-        turns=tuple(turns),
+        turns=turns,
         final_turn=final_turn,
         detection=detection,
         business_semantics=business_semantics,
         max_turns=max_turns,
-        terminated_reason=terminated,
-        state_history=state.finish(),
+        terminated_reason=terminated_reason,
+        state_history=state_history,
     )
 
 
