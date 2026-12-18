@@ -77,6 +77,32 @@ class Settings(BaseSettings):
     # auto=有 state_dsn 用 postgres，否则 memory。
     web_rate_limit_backend: RateLimitBackend = "auto"
 
+    # ---------- 会话恢复（阶段 7.3） ----------
+    # LangGraph checkpointer DSN，使用 olist_session 账号；连接需带
+    # options=-csearch_path=session_state，使未限定表名落到会话 schema。
+    # 留空表示未配置跨请求会话恢复，在线入口仍走进程内存（阶段 6 行为）。
+    session_dsn: str | None = None
+    # 会话过期：某 thread 最新 checkpoint 早于该时长即整线程清理（与内存版 TTL 一致）。
+    session_ttl_s: int = 2 * 60 * 60
+
+    # ---------- 可观测性（阶段 7.2） ----------
+    # environment / release 同时写入日志、Sentry 与看板，便于区分本地与部署。
+    sqlmate_env: str = "dev"
+    sqlmate_release: str = "local"
+    # 日志输出：json 供采集，text 供本地人读；默认不记录问题全文、SQL 结果行与凭据。
+    log_format: Literal["json", "text"] = "json"
+    log_level: str = "INFO"
+    # Sentry 可选：留空自动禁用，不发起任何上报请求。
+    sentry_dsn: str | None = None
+    sentry_traces_sample_rate: float = 0.0
+    # 成本估算单价（每百万 token）；学校网关免费，默认 0 只统计 token。
+    llm_price_input_per_1m: float = 0.0
+    llm_price_output_per_1m: float = 0.0
+    # 看板接口令牌：留空时任何来源可读（本地）；公网部署必须配置。
+    web_metrics_token: str | None = None
+    # 是否把请求级指标写入 state 库；无 state_dsn 时自动退化为不落盘。
+    web_metrics_enabled: bool = True
+
     @property
     def cors_origins(self) -> list[str]:
         """去空白、去空串后的 CORS 白名单。"""

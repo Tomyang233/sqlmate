@@ -222,24 +222,24 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 - [x] PG 使用有界连接池（Supabase pooler / pgbouncer），配置连接与获取超时；业务只读账号和会话可写账号分离
 - [x] 云端 DB 可裁剪（geolocation 去重 / 限制时间范围），页面与 README 明示「演示裁剪、评测全量」并记录快照标识；裁剪库不得用于 dev / test EX 结论
 - [x] 公开仓库补齐 README、环境变量示例、Docker Compose 与初始化脚本；从干净环境一键启动前端、后端和数据库，并提供健康检查、初始化顺序与停止命令
-- [ ] GitHub Actions CI 覆盖 `pytest`、Pyright、前端类型检查与构建；CD 仅在 CI 通过后发布，保留上一可用版本以便回滚
+- [x] GitHub Actions CI 覆盖 `pytest`、Pyright、前端类型检查与构建；CD 仅在 CI 通过后发布，保留上一可用版本以便回滚（已实跑：CI `50052191325` 两 job 全绿；CD `50052505184` API / Web 镜像推 GHCR 成功，SSH 未配置按预期跳过；`55889a5` 修复 GHCR 小写路径）
 - [x] Nginx 反代与 SSE 关缓冲在本机 1.18 实链路验证（`deploy/nginx/sqlmate.conf.template`：80 跳 HTTPS、TLS 1.2/1.3、HSTS、16k 请求上限、`proxy_buffering off`、读写超时 300s）；同一份配置供隧道反代复用
 - [x] 公网只读证据页：把指定 run 导出为静态快照并托管到 Cloudflare Pages / GitHub Pages 子域（自带 HTTPS、不占自有设备）；需补导出脚本与前端本地 JSON 回退（证据页现依赖 `/api/evidence`），导出物标注 run_id 与生成时间，不含 test 样本与 `candidate_sqls`（已发布 `https://sqlmate-evidence.pages.dev`）
 - [x] 交互 Demo 用 `cloudflared` 出站隧道（`*.trycloudflare.com`，免费 HTTPS、无需公网 IP、不改路由器）临时开放，只在面试窗口开启；固定域名（DuckDNS 免费二级域 + 免费证书等）属可选，不作验收前提（已实测：HTTP/2 隧道，SSE 首事件 <1s，澄清 → 恢复 → 结果 24 行 / 图表；地址每次重启变化，录屏归 G7）
 
 #### 7.2 可观测性
 
-- [ ] 结构化日志以 `request_id` 关联 `session_id`、路由、状态码、延迟、错误码、澄清 / 修复轮次，默认不记录凭据、问题全文与结果行；Sentry 区分 environment / release 并关联 `request_id`，上报前清敏感字段，前后端可分别追踪
-- [ ] 成本与运行看板至少覆盖请求量、P95 延迟、限流 / 预算拦截、`llm_error`、分模型 token 与估算成本；每日消耗可与预算计数核对
-- [ ] 存活 / 就绪检查覆盖 API、业务库与会话存储，健康检查本身不调用 LLM、不产生模型费用
+- [x] 结构化日志以 `request_id` 关联 `session_id`、路由、状态码、延迟、错误码、澄清 / 修复轮次，默认不记录凭据、问题全文与结果行；Sentry 区分 environment / release 并关联 `request_id`，上报前清敏感字段，前后端可分别追踪（`sqlmate/observability/`：context / logging / middleware；`SENTRY_DSN` 留空禁用，前端 `VITE_SENTRY_DSN`）
+- [x] 成本与运行看板至少覆盖请求量、P95 延迟、限流 / 预算拦截、`llm_error`、分模型 token 与估算成本；每日消耗可与预算计数核对（`06_web_metrics.sql` + `/api/metrics/summary` + `scripts/metrics_report.py`，按天与 `rate_counters` 对账）
+- [x] 存活 / 就绪检查覆盖 API、业务库与会话存储，健康检查本身不调用 LLM、不产生模型费用（`/api/health/live`、`/api/health/ready`；容器健康检查已切到 live）
 
 #### 7.3 编排层会话恢复
 
-- [ ] `langgraph` 写入 `pyproject.toml` 直接依赖并锁版本（当前仅为 `langchain` 传递依赖，不得依赖隐式安装）；`session_id` 映射 `thread_id`，澄清追问用 `interrupt()` / `Command(resume=option_id)` 承接，在线入口替换同步 `answer_callback`；未知、过期会话或非法选项返回结构化错误，不静默新建会话
-- [ ] checkpointer 落 PostgreSQL：建表脚本入 `db/init/`，会话状态使用仅授权会话表的独立可写账号，不复用只读 `olist_ro`；注明空数据卷初始化要求，并定义会话过期与清理策略
-- [ ] graph 节点 1:1 包装现有 `run_turn` / `detect_ambiguity` / `run_repair`；先在测试全绿的检查点完成包装，再独立替换在线回调；增加测试守住 `runner` 不导入图编排
-- [ ] 刷新、服务重启与至少 2 个 worker 下，同一 `session_id` 均能恢复待澄清槽位、固定选项与当前轮次并继续作答；恢复时不得重跑首轮生成 / 检测或重复计费
-- [ ] 双实现 A/B 只使用 dev 样本与脚本化作答，记录依赖版本、样本量、会话恢复正确率、行为等价性、P95 延迟和 token；退化需可解释，graph 结果不作为 EX 依据
+- [x] `langgraph` 写入 `pyproject.toml` 直接依赖并锁版本（当前仅为 `langchain` 传递依赖，不得依赖隐式安装）；`session_id` 映射 `thread_id`，澄清追问用 `interrupt()` / `Command(resume=option_id)` 承接，在线入口替换同步 `answer_callback`；未知、过期会话或非法选项返回结构化错误，不静默新建会话（`langgraph==1.2.25` + `tests/unit/test_dependencies.py` 守版本；`sqlmate/web/session_graph.py`：`session_not_found` / `no_pending_clarification` / `slot_mismatch` / `invalid_option`；`/api/ask`、`/api/answer` 按 `SESSION_DSN` 分流）
+- [x] checkpointer 落 PostgreSQL：建表脚本入 `db/init/`，会话状态使用仅授权会话表的独立可写账号，不复用只读 `olist_ro`；注明空数据卷初始化要求，并定义会话过期与清理策略（`db/init/07_session_state.sql` + `olist_session`，`search_path=session_state`；运行时不调 `setup()`，只校验迁移版本 9；`SESSION_TTL_S` 默认 7200，启动清理 + 请求侧 600s 节流，过期先 `delete_thread` 再报错）
+- [x] graph 节点 1:1 包装现有 `run_turn` / `detect_ambiguity` / `run_repair`；先在测试全绿的检查点完成包装，再独立替换在线回调；增加测试守住 `runner` 不导入图编排（`sqlmate/orchestration/graph.py`；边界由 `tests/unit/test_orchestration_boundaries.py` AST 扫描守住，`test_orchestration_graph.py` / `test_web_session_graph.py` 覆盖中断→恢复不重跑）
+- [x] 刷新、服务重启与至少 2 个 worker 下，同一 `session_id` 均能恢复待澄清槽位、固定选项与当前轮次并继续作答；恢复时不得重跑首轮生成 / 检测或重复计费（`uvicorn --workers 2` + 真实 PG 实测：`/api/ask` 挂起 `time_range` → 停服重启 → `/api/answer` 成功，`final_turn=2` / `terminated_reason=clarified`；单测断言中断后恢复 `detections==1`、`generations==2`）
+- [x] 双实现 A/B 只使用 dev 样本与脚本化作答，记录依赖版本、样本量、会话恢复正确率、行为等价性、P95 延迟和 token；退化需可解释，graph 结果不作为 EX 依据（`scripts/orchestration_ab.py` 仅收 `--split dev`；产物 `artifacts/ab/20261218T184813_ab_dev3.json`、`20261218T185020_ab_ambiguous3.json`：等价性 / 恢复正确率 / 首轮复用率 100%，token 两侧相同 6883 / 13909）
 
 **验收门 G7**
 - 公网 HTTPS 只读证据页可直接点开（边界声明、指标卡 run_id / 样本量、配对比较、dev 演示样本，不调模型、不重跑沙箱、不含 test）；「提问 → 流式 → 澄清 → 恢复 → SQL → 结果表 → 图表」在本地一键启动与面试窗口的临时隧道地址上各跑通一次，并留录屏
@@ -274,6 +274,10 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 #### 8.1 交付材料
 
 - [ ] 架构图 + 数据快照说明
+- [ ] 接口契约文档：端点表（方法 / 路径 / 请求体 / 状态码 / 限流与鉴权）、SSE 事件表
+  （`session` / `phase` / `clarification` / `turn` / `result` / `explain` / `chart` / `done` / `error`）、
+  错误码表与会话状态机（`pending → answered / expired`）；事件名与错误码收敛为常量并由测试守住，
+  同时声明 `/docs` 只覆盖请求体 schema、不代表完整契约（阶段 7 只保证行为不变，不新增文档）
 - [ ] 简历条目（带样本量）
 - [ ] 演示录屏；报告与交付材料够用即停
 

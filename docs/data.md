@@ -101,9 +101,19 @@ docker compose up -d
 
 在线会话恢复需要可写存储，必须与沙箱只读账号隔离（决策见 [D16](decisions/d16.md)）：
 
-- checkpointer 建表脚本随阶段 7 落在 `db/init/`，与其它初始化脚本一样，重建数据卷后才生效。
-- 会话状态使用独立可写账号（如 `sqlmate_app`），不得复用 `olist_ro`；
-  `olist_ro` 保持 `default_transaction_read_only` 与 `statement_timeout`，不为会话表扩权。
+- checkpointer 建表脚本为 `db/init/07_session_state.sql`：独立 schema `session_state`，
+  表结构对应 `langgraph-checkpoint-postgres` 3.2.x 的 MIGRATIONS v0..v9 并登记版本，
+  运行时只校验版本、不建表；升级该依赖必须同步核对迁移并更新脚本。
+- 会话账号固定为 `olist_session`：仅 `GRANT USAGE ON SCHEMA session_state` 与该 schema
+  下四张表的 SELECT/INSERT/UPDATE/DELETE，不得访问 `public` 业务表与 `rate_counters`；
+  占位密码与 `olist_ro` 同规则，重建数据卷后需同步为 `.env` 中 `SESSION_DSN` 的密码
+  （见 [D20](decisions/d20.md)）。
+- `SESSION_DSN` 必须带 `options=-csearch_path=session_state`（LangGraph 用未限定表名），
+  留空则在线入口保持进程内存会话；`SESSION_TTL_S` 默认 7200 秒。
+- 过期清理：`prune_expired_sessions` 以每个 thread 最新 checkpoint 的 `ts` 判定，整线程删除
+  checkpoints / blobs / writes；已接在服务启动与请求侧节流（`PRUNE_MIN_INTERVAL_S`，默认
+  10 分钟一次），清理失败只记日志、不影响请求。会话过期的单次恢复请求也会先删该线程并返回
+  `session_not_found`，不静默新建会话。
 - 会话表只服务在线入口，评测链路（`artifacts/` 与 `runner`）不读写会话库。
 
 ## 演示裁剪快照（阶段 7.1）

@@ -4,9 +4,14 @@
 澄清后重生成，本模块只做三件事——把进度转成 SSE、把轮次结果按
 ``ClarifyResult.to_dict`` 下发、把最终结果集转成图表。
 
-问答状态仅保存在进程内存（``SessionStore``），刷新或重启即丢；跨请求持久化
-恢复归阶段 7（D16），这里不引入图编排框架，也不改动评测链路。
+阶段 7.3：配置 ``SESSION_DSN`` 时在线入口改走 ``session_graph``（LangGraph +
+PG checkpointer），``session_id`` 映射 ``thread_id``，澄清追问用
+``interrupt()`` / ``Command(resume=option_id)`` 承接；未配置时沿用进程内
+``SessionStore``，两条路径共享同一套 SSE 契约。
 开发期由前端 Vite 代理访问本服务；构建后通过 ``VITE_API_BASE_URL`` 指向部署地址。
+
+阶段 7.2：最外层加可观测中间件（request_id / 结构化日志 / 指标落盘），
+提供 ``/api/health/live``、``/api/health/ready`` 与只读的 ``/api/metrics/summary``。
 """
 
 from __future__ import annotations
@@ -14,8 +19,18 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import secrets
 import threading
-from collections.abc import Awaitable, Callable, Iterator
+import time
+import uuid
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Generator,
+    Iterator,
+)
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -28,17 +43,47 @@ from sqlmate.agent.clarify.loop import (
     TERM_DEGRADED,
     AnswerCallback,
     ClarifyResult,
+    FirstTurn,
     run_clarification,
 )
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, build_question
 from sqlmate.agent.state import AgentPhase
 from sqlmate.execution.snapshot import SnapshotProbeError, probe_snapshot
+from sqlmate.observability import (
+    ObservabilityMiddleware,
+    build_metrics_recorder,
+    configure_logging,
+    init_sentry,
+    note_budget_blocked,
+    note_clarify_turns,
+    note_error_code,
+    record_llm_usage,
+    set_session_id,
+)
+from sqlmate.observability.summary import (
+    MetricsUnavailableError,
+    build_summary as build_metrics_summary,
+)
 from sqlmate.settings import get_settings
 
 from .charts import ChartSpec, build_chart
 from .evidence import RunNotFoundError, build_evidence, list_runs
 from .explain import build_summary, trace_sql
-from .session import PendingClarification, Session, SessionStore
+from .health import probe_readiness
+from .session import (
+    PendingClarification,
+    Session,
+    SessionStore,
+    valid_session_id,
+)
+from .session_graph import (
+    GraphOutcome,
+    SessionGraphError,
+    graph_enabled,
+    prune_sessions_if_due,
+    resume_question,
+    run_question,
+)
 from .security import (
     BUDGET_TTL_SECONDS,
     RATE_WINDOW_SECONDS,
@@ -51,6 +96,7 @@ from .security import (
 from .stream import SSE_HEADERS, result_payload, sse_comment, sse_event
 
 logger = logging.getLogger("sqlmate.web")
+
 
 # 仅允许前端实际使用的方法与请求头，避免 "*" 放开不必要的跨域能力。
 _CORS_METHODS = ["GET", "POST", "OPTIONS"]
@@ -119,18 +165,36 @@ class RequestSizeLimitMiddleware:
 
 
 settings = get_settings()
-app = FastAPI(title="SQLMate API", version="0.1.0")
-# 注册顺序：后注册的在外层先执行。CORS 与大小限制都在业务路由之外。
+configure_logging(settings)
+init_sentry(settings)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    """启动时清理过期会话；失败只记日志，不阻断启动。"""
+    if graph_enabled(settings):
+        prune_sessions_if_due(settings, now=time.monotonic())
+    yield
+
+
+app = FastAPI(title="SQLMate API", version="0.1.0", lifespan=lifespan)
+# 注册顺序：后注册的在外层先执行。可观测中间件在最外层，覆盖 413 / 429 等提前响应。
 app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.web_request_max_bytes)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=_CORS_METHODS,
     allow_headers=_CORS_HEADERS,
+    # 前端需要读取回写的 request_id，才可能把页面错误与后端日志关联。
+    expose_headers=["X-Request-ID"],
 )
 store = SessionStore()
 # 多 worker 下用 PG 共享计数；无 state_dsn 时降级单进程内存（仅本地开发）。
 rate_limit_store: RateLimitStore = build_rate_limit_store(settings)
+# 指标写入同一 state 库；未配置时退化为不落盘（只保留结构化日志）。
+metrics_recorder = build_metrics_recorder(settings)
+app.add_middleware(ObservabilityMiddleware, recorder=metrics_recorder)
+
 
 
 def _check_rate(ip: str, scope: str) -> None:
@@ -157,9 +221,8 @@ def _budget_exhausted(ip: str) -> bool:
     ).allowed
 
 
-def _consume_tokens(ip: str, result: ClarifyResult) -> None:
-    """累计本轮模型 token 到当日预算；失败只记日志，不阻断响应。"""
-    total = sum(int((turn.tokens or {}).get("total_tokens") or 0) for turn in result.turns)
+def _consume_tokens(ip: str, total: int) -> None:
+    """累计 token 到当日预算；失败只记日志，不阻断响应。"""
     if total <= 0:
         return
     try:
@@ -168,10 +231,75 @@ def _consume_tokens(ip: str, result: ClarifyResult) -> None:
         logger.exception("budget consume failed ip=%s tokens=%s", ip, total)
 
 
+def _result_tokens(result: ClarifyResult) -> int:
+    return sum(int((turn.tokens or {}).get("total_tokens") or 0) for turn in result.turns)
+
+
+def _first_tokens(first: FirstTurn) -> int:
+    """首问在中断处挂起时的成本：检测 + 首轮生成。"""
+    total = int((first.turn.tokens or {}).get("total_tokens") or 0)
+    if first.detection is not None:
+        total += int((first.detection.tokens or {}).get("total_tokens") or 0)
+    return total
+
+
+def _model_name(role: str) -> str:
+    """指标里的模型名；未配置模型时标记 unconfigured，不阻断响应。"""
+    try:
+        if role == "fast":
+            return settings.model_for("fast")
+        return settings.model_for("sql")
+    except ValueError:
+        return "unconfigured"
+
+
+def _record_result_metrics(result: ClarifyResult, *, count_detection: bool) -> None:
+    """把澄清轮次、错误码与分角色 token 记到请求上下文，由中间件统一落盘。
+
+    ``count_detection`` 只在检测发生的那次请求为 True（内存实现的首问、图实现的
+    非中断首问），续跑请求复用既有检测结论，不重复计数。
+    """
+    note_clarify_turns(len(result.turns))
+    final_turn = result.turns[result.final_turn - 1] if result.turns else None
+    if final_turn is not None:
+        note_error_code(final_turn.error_code)
+    for turn in result.turns:
+        record_llm_usage(
+            role="sql",
+            model=_model_name("sql"),
+            tokens=turn.tokens,
+            error_code=turn.error_code,
+        )
+    if count_detection and result.detection is not None:
+        record_llm_usage(
+            role="fast",
+            model=_model_name("fast"),
+            tokens=result.detection.tokens,
+        )
+
+
+def _record_first_metrics(first: FirstTurn) -> None:
+    """首问在澄清中断处挂起时，只统计已发生的检测与首轮生成成本。"""
+    note_clarify_turns(1)
+    record_llm_usage(
+        role="sql",
+        model=_model_name("sql"),
+        tokens=first.turn.tokens,
+        error_code=first.turn.error_code,
+    )
+    if first.detection is not None:
+        record_llm_usage(
+            role="fast",
+            model=_model_name("fast"),
+            tokens=first.detection.tokens,
+        )
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """兜底：只回通用错误，不泄露堆栈、SQL 或敏感配置；详情写日志。"""
     logger.exception("unhandled error on %s %s", request.method, request.url.path)
+    note_error_code("internal_error")
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "internal_error", "message": "服务内部错误，请稍后重试"}},
@@ -198,16 +326,71 @@ def index() -> dict[str, str]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "sessions": store.count()}
+    """进程存活信息；``sessions`` 仅内存实现有意义，图实现返回 None。"""
+    if graph_enabled(settings):
+        return {"ok": True, "sessions": None, "session_backend": "graph"}
+    return {"ok": True, "sessions": store.count(), "session_backend": "memory"}
+
+
+@app.get("/api/health/live")
+def health_live() -> dict[str, Any]:
+    """存活探针：只证明进程能响应，不碰数据库、模型或沙箱。"""
+    return {"ok": True, "status": "live"}
+
+
+@app.get("/api/health/ready")
+def health_ready() -> JSONResponse:
+    """就绪探针：业务库 + 会话存储；失败返回 503，成功不调用 LLM。"""
+    ready, payload = probe_readiness(settings, rate_limit_store)
+    return JSONResponse(status_code=200 if ready else 503, content=payload)
+
+
+@app.get("/api/metrics/summary")
+def metrics_summary(
+    request: Request, days: int = 7, env: str | None = None
+) -> dict[str, Any]:
+    """成本与运行看板数据：只读指标表，不调模型、不重跑沙箱。"""
+    ip = client_ip(request, settings.web_trust_proxy)
+    _check_rate(ip, "metrics")
+    expected = settings.web_metrics_token
+    if expected:
+        supplied = request.headers.get("x-metrics-token") or ""
+        if not secrets.compare_digest(supplied, expected):
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "metrics_unauthorized", "message": "缺少或错误的口令"},
+            )
+    if not settings.web_state_dsn:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "metrics_unavailable", "message": "未配置状态库，指标不可用"},
+        )
+    try:
+        return build_metrics_summary(settings.web_state_dsn, days=days, env=env)
+    except MetricsUnavailableError as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": "metrics_unavailable", "message": str(exc)}
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail={"code": "invalid_window", "message": str(exc)}
+        ) from exc
+
 
 
 @app.get("/api/meta")
 def meta() -> dict[str, Any]:
-    """数据集口径：演示环境是否使用裁剪快照，页面据此明示「演示裁剪 / 评测全量」。"""
+    """数据集口径与会话持久化能力；页面据此明示「演示裁剪 / 评测全量」与刷新语义。"""
+    persistent = graph_enabled(settings)
     try:
         info = probe_snapshot(settings.sqlmate_dsn)
     except SnapshotProbeError:
-        return {"demo_trimmed": None, "snapshot_id": None, "note": "快照信息暂不可用"}
+        return {
+            "demo_trimmed": None,
+            "snapshot_id": None,
+            "note": "快照信息暂不可用",
+            "session_persistent": persistent,
+        }
     return {
         "demo_trimmed": info.demo,
         "snapshot_id": info.snapshot_id,
@@ -217,6 +400,7 @@ def meta() -> dict[str, Any]:
             if info.demo
             else "全量快照：与评测使用同一份数据"
         ),
+        "session_persistent": persistent,
     }
 
 
@@ -247,6 +431,7 @@ def ask(request: Request, payload: AskRequest) -> StreamingResponse:
     ip = client_ip(request, settings.web_trust_proxy)
     _check_rate(ip, payload.session_id or "anon")
     if _budget_exhausted(ip):
+        note_budget_blocked()
         return _sse_response(
             _error_events(payload.session_id, "budget_exhausted", "今日模型用量已达上限，请明天再试")
         )
@@ -254,7 +439,22 @@ def ask(request: Request, payload: AskRequest) -> StreamingResponse:
     if not question:
         return _sse_response(_error_events(payload.session_id, "empty_question", "问题不能为空"))
 
+    if graph_enabled(settings):
+        session_id = (
+            payload.session_id
+            if valid_session_id(payload.session_id)
+            else uuid.uuid4().hex[:12]
+        )
+        set_session_id(session_id)
+        prune_sessions_if_due(settings)
+        return _sse_response(
+            _graph_ask_events(
+                session_id, question, payload.customer_unique_id, ip=ip
+            )
+        )
+
     session = store.ensure(payload.session_id)
+    set_session_id(session.session_id)
     store.remember_question(session, question, payload.customer_unique_id)
     store.set_pending(session, None)
     return _sse_response(_ask_events(session, ip))
@@ -265,30 +465,135 @@ def answer(request: Request, payload: AnswerRequest) -> StreamingResponse:
     ip = client_ip(request, settings.web_trust_proxy)
     _check_rate(ip, payload.session_id)
     if _budget_exhausted(ip):
+        note_budget_blocked()
         return _sse_response(
             _error_events(payload.session_id, "budget_exhausted", "今日模型用量已达上限，请明天再试")
         )
+    if graph_enabled(settings):
+        set_session_id(payload.session_id)
+        return _sse_response(
+            _graph_answer_events(
+                payload.session_id, payload.slot, payload.option_id, ip=ip
+            )
+        )
+
     session = store.get(payload.session_id)
     if session is None:
+        note_error_code("session_not_found")
         return _sse_response(
             _error_events(payload.session_id, "session_not_found", "会话已失效，请重新提问")
         )
+    set_session_id(session.session_id)
 
     pending = store.pending(session)
     if pending is None:
+        note_error_code("no_pending_clarification")
         return _sse_response(
             _error_events(session.session_id, "no_pending_clarification", "当前没有待确认的澄清问题")
         )
     if payload.slot != pending.slot:
+        note_error_code("slot_mismatch")
         return _sse_response(
             _error_events(session.session_id, "slot_mismatch", "澄清槽位与当前问题不一致")
         )
     option_ids = {option["id"] for option in pending.options}
     if payload.option_id not in option_ids:
+        note_error_code("invalid_option")
         return _sse_response(
             _error_events(session.session_id, "invalid_option", "选项不在澄清协议内")
         )
     return _sse_response(_answer_events(session, pending, payload.option_id, ip))
+
+
+def _graph_ask_events(
+    session_id: str,
+    question: str,
+    customer_unique_id: str | None,
+    *,
+    ip: str,
+) -> Iterator[str]:
+    """图入口首问：跑完即终态，或挂在澄清中断处只下发待作答载荷。"""
+    yield sse_event("session", {"session_id": session_id, "created_at": time.time()})
+
+    def worker(on_phase: Callable[[AgentPhase], None]) -> GraphOutcome:
+        return run_question(
+            settings, session_id, question, customer_unique_id, on_phase=on_phase
+        )
+
+    box = yield from _stream_phases(session_id, worker)
+    outcome = box.get("value")
+    if not isinstance(outcome, GraphOutcome):
+        yield from _stream_error(session_id, box.get("error"))
+        return
+
+    if outcome.result is None:
+        first = outcome.first
+        pending = outcome.pending
+        if first is not None:
+            _record_first_metrics(first)
+            _consume_tokens(ip, _first_tokens(first))
+        if pending is None:
+            yield from _stream_error(session_id, RuntimeError("澄清载荷缺失"))
+            return
+        yield sse_event("clarification", {"session_id": session_id, **pending.to_dict()})
+        yield sse_event(
+            "done",
+            {
+                "session_id": session_id,
+                "final_turn": 1,
+                "terminated_reason": "pending_clarification",
+                "needs_clarification": True,
+            },
+        )
+        return
+
+    _consume_tokens(ip, _result_tokens(outcome.result))
+    _record_result_metrics(outcome.result, count_detection=True)
+    yield from _result_events(session_id, outcome.result, pending=None)
+
+
+def _graph_answer_events(
+    session_id: str,
+    slot: str,
+    option_id: str,
+    *,
+    ip: str,
+) -> Iterator[str]:
+    """图入口作答：校验会话 / 槽位 / 选项后从持久化中断点续跑。"""
+    yield sse_event("session", {"session_id": session_id, "created_at": time.time()})
+
+    def worker(on_phase: Callable[[AgentPhase], None]) -> GraphOutcome:
+        return resume_question(settings, session_id, slot, option_id, on_phase=on_phase)
+
+    box = yield from _stream_phases(session_id, worker)
+    outcome = box.get("value")
+    if not isinstance(outcome, GraphOutcome) or outcome.result is None:
+        yield from _stream_error(session_id, box.get("error"))
+        return
+
+    _consume_tokens(ip, _result_tokens(outcome.result))
+    # 检测成本已在首问请求计入，续跑不重复计数。
+    _record_result_metrics(outcome.result, count_detection=False)
+    yield from _result_events(session_id, outcome.result, pending=None)
+
+
+def _stream_error(session_id: str, error: object) -> Iterator[str]:
+    """把工作线程的异常转成结构化错误事件；非预期异常只回通用错误。"""
+    if isinstance(error, SessionGraphError):
+        note_error_code(error.code)
+        yield sse_event(
+            "error",
+            {"session_id": session_id, "code": error.code, "message": error.message},
+        )
+        return
+    yield sse_event(
+        "error",
+        {
+            "session_id": session_id,
+            "code": "internal_error",
+            "message": "服务内部错误，请稍后重试",
+        },
+    )
 
 
 def _ask_events(session: Session, ip: str) -> Iterator[str]:
@@ -347,46 +652,28 @@ def _run_events(
     allow_clarification: bool,
     ip: str,
 ) -> Iterator[str]:
-    """在线程里跑运行内核，主线程按队列顺序转发阶段事件。"""
-    events: queue.Queue[dict[str, Any] | None] = queue.Queue()
-    outcome: dict[str, Any] = {}
+    """内存实现：在线程里跑运行内核，主线程按队列顺序转发阶段事件。"""
 
-    def on_phase(phase: AgentPhase) -> None:
-        events.put({"event": "phase", "data": {"phase": phase.value}})
+    def worker(on_phase: Callable[[AgentPhase], None]) -> ClarifyResult:
+        return run_clarification(
+            question,
+            answer_callback=answer_callback,
+            business_semantics=True,
+            customer_unique_id=customer_unique_id,
+            detection=detection,
+            on_phase=on_phase,
+            statement_timeout_ms=settings.web_sandbox_timeout_ms,
+            max_rows=settings.web_sandbox_max_rows,
+        )
 
-    def worker() -> None:
-        try:
-            outcome["result"] = run_clarification(
-                question,
-                answer_callback=answer_callback,
-                business_semantics=True,
-                customer_unique_id=customer_unique_id,
-                detection=detection,
-                on_phase=on_phase,
-                statement_timeout_ms=settings.web_sandbox_timeout_ms,
-                max_rows=settings.web_sandbox_max_rows,
-            )
-        except Exception:
-            # 详情只写日志，不向客户端回传异常类型 / 消息 / 堆栈。
-            logger.exception("clarification worker failed session=%s", session.session_id)
-            outcome["error"] = True
-        finally:
-            events.put(None)
-
-    thread = threading.Thread(target=worker, name="sqlmate-ask", daemon=True)
-    thread.start()
-    while True:
-        try:
-            item = events.get(timeout=HEARTBEAT_S)
-        except queue.Empty:
-            yield sse_comment()
-            continue
-        if item is None:
-            break
-        yield sse_event(item["event"], {"session_id": session.session_id, **item["data"]})
-    thread.join()
-
-    if outcome.get("error"):
+    box = yield from _stream_phases(session.session_id, worker)
+    result = box.get("value")
+    if not isinstance(result, ClarifyResult):
+        logger.error(
+            "clarification worker failed session=%s error=%r",
+            session.session_id,
+            box.get("error"),
+        )
         yield sse_event(
             "error",
             {
@@ -397,33 +684,66 @@ def _run_events(
         )
         return
 
-    result = outcome.get("result")
-    if not isinstance(result, ClarifyResult):
-        yield sse_event(
-            "error",
-            {"session_id": session.session_id, "code": "internal_error", "message": "运行结果缺失"},
-        )
-        return
+    _consume_tokens(ip, _result_tokens(result))
+    _record_result_metrics(result, count_detection=detection is None)
+    pending = _pending_for(result) if allow_clarification else None
+    store.add_history(session, result.to_dict())
+    store.set_pending(session, pending)
+    yield from _result_events(session.session_id, result, pending=pending)
 
-    _consume_tokens(ip, result)
-    yield from _result_events(session, result, allow_clarification=allow_clarification)
+
+def _stream_phases(
+    session_id: str,
+    worker: Callable[[Callable[[AgentPhase], None]], Any],
+) -> Generator[str, None, dict[str, Any]]:
+    """在线程里跑 ``worker``，主线程转发阶段事件并返回其执行结果。
+
+    返回 ``{"value": 结果}`` 或 ``{"error": 异常}``；心跳帧避免长任务连接被中间层断开。
+    """
+    events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+    box: dict[str, Any] = {}
+
+    def on_phase(phase: AgentPhase) -> None:
+        events.put({"event": "phase", "data": {"phase": phase.value}})
+
+    def run() -> None:
+        try:
+            box["value"] = worker(on_phase)
+        except Exception as exc:
+            logger.exception("session worker failed session=%s", session_id)
+            box["error"] = exc
+        finally:
+            events.put(None)
+
+    thread = threading.Thread(target=run, name="sqlmate-ask", daemon=True)
+    thread.start()
+    while True:
+        try:
+            item = events.get(timeout=HEARTBEAT_S)
+        except queue.Empty:
+            yield sse_comment()
+            continue
+        if item is None:
+            break
+        yield sse_event(item["event"], {"session_id": session_id, **item["data"]})
+    thread.join()
+    return box
 
 
 def _result_events(
-    session: Session,
+    session_id: str,
     result: ClarifyResult,
     *,
-    allow_clarification: bool,
+    pending: PendingClarification | None,
 ) -> Iterator[str]:
-    store.add_history(session, result.to_dict())
-    yield sse_event("turn", {"session_id": session.session_id, "result": result.to_dict()})
+    yield sse_event("turn", {"session_id": session_id, "result": result.to_dict()})
 
     final_turn = result.turns[result.final_turn - 1] if result.turns else None
     execution = final_turn.execution if final_turn is not None else None
     if final_turn is not None and execution is not None:
         yield sse_event(
             "result",
-            {"session_id": session.session_id, "turn": final_turn.turn, **result_payload(execution)},
+            {"session_id": session_id, "turn": final_turn.turn, **result_payload(execution)},
         )
         chart = (
             build_chart(execution.columns, execution.rows)
@@ -434,7 +754,7 @@ def _result_events(
         yield sse_event(
             "result",
             {
-                "session_id": session.session_id,
+                "session_id": session_id,
                 "turn": result.final_turn,
                 "columns": [],
                 "rows": [],
@@ -456,7 +776,7 @@ def _result_events(
     yield sse_event(
         "explain",
         {
-            "session_id": session.session_id,
+            "session_id": session_id,
             "turn": result.final_turn,
             "summary": summary,
             "trace": trace_sql(final_turn.sql if final_turn is not None else "").to_dict(),
@@ -465,26 +785,22 @@ def _result_events(
     yield sse_event(
         "chart",
         {
-            "session_id": session.session_id,
+            "session_id": session_id,
             "turn": result.final_turn,
             **chart.to_dict(),
         },
     )
 
-    pending = _pending_for(result) if allow_clarification else None
     if pending is not None:
-        store.set_pending(session, pending)
         yield sse_event(
             "clarification",
-            {"session_id": session.session_id, **pending.to_dict()},
+            {"session_id": session_id, **pending.to_dict()},
         )
-    else:
-        store.set_pending(session, None)
 
     yield sse_event(
         "done",
         {
-            "session_id": session.session_id,
+            "session_id": session_id,
             "final_turn": result.final_turn,
             "terminated_reason": result.terminated_reason,
             "needs_clarification": pending is not None,

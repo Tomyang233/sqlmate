@@ -1,10 +1,10 @@
 # 当前状态
 
-> 更新于 2026-12-17。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-18。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
-阶段 0–6 已完成；阶段 7.0 接口与安全、7.1 数据库与部署的前五项已落地，
+阶段 0–6 已完成；阶段 7.0 接口与安全、7.1 数据库与部署的前五项、7.2 可观测性已落地，
 7.1 的 CI 实跑与 G7 录屏仍待落地（[D19](decisions/d19.md)）。
 阶段 6 · M4 可视化通过验收门 G6：会话页完成
 「问 → 流式 → SQL → 表 → 图」，6.1 的一句话结论与表列溯源、6.2 能力证据页均已落地。
@@ -30,6 +30,28 @@ CONFLICT` 原子递增，多 worker / 重启一致）两种实现，建表脚本
 pyright 0 错误。跨请求会话恢复与 LangGraph 引入归阶段 7.3
 （[D16](decisions/d16.md)），评测链路不经过 graph。
 
+阶段 7.2 可观测性已完成 [已验等价于单测 / 本地接口]：
+1. **结构化日志 + request_id**：新增 `sqlmate/observability/`（context / logging / middleware /
+   sentry / metrics / summary），最外层中间件生成或复用来访 `X-Request-ID` 并回写响应头，
+   同一 `request_id` 关联 `session_id`、路由、状态码、延迟、错误码、澄清 / 修复轮次与分模型
+   token；默认 JSON 一行一条，脱敏规则统一清除密钥、DSN 密码与 Bearer token，不记录问题全文、
+   SQL 或结果行。评测 `runner` 不导入该包。
+2. **Sentry**：`SENTRY_DSN` 留空自动禁用；启用时按 `SQLMATE_ENV` / `SQLMATE_RELEASE` 区分
+   environment / release，中间件打 `request_id` tag，`before_send` 丢弃请求体、headers、
+   cookies、query string 与 breadcrumbs。前端 `@sentry/react` 同样可选（`VITE_SENTRY_DSN`），
+   请求统一带 `X-Request-ID`，前后端可分别追踪。真实 DSN 未接入上报（无账号），以假 event
+   单测覆盖脱敏与 tag 路径 [妥协]。
+3. **成本与运行看板**：`db/init/06_web_metrics.sql` 建 `web_request_metrics` /
+   `web_llm_usage`（`olist_state` 仅 SELECT/INSERT）；请求级指标由中间件写 `WEB_STATE_DSN`，
+   无状态库时退化为只写日志。`GET /api/metrics/summary?days=7`（公网需 `WEB_METRICS_TOKEN`）
+   与 `scripts/metrics_report.py` 输出请求量、P95、限流 / 预算拦截、`llm_error`、分模型 token
+   与估算成本，并按天与 `rate_counters` 预算计数对账。估算单价默认 0（学校网关免费）。
+4. **存活 / 就绪**：`/api/health/live` 只证明进程存活；`/api/health/ready` 检查业务库
+   `SELECT 1`、限流 / 指标存储读探针与证据目录，任一硬门槛失败返回 503，不调用模型、不执行
+   用户 SQL。容器 `HEALTHCHECK` 已切到 live，旧 `/api/health` 保留兼容。
+全量 pytest（741 passed / 19 skipped）与 pyright strict（0 错误）通过，前端 `tsc --noEmit` +
+`vite build` 通过；中间件、脱敏、看板聚合与就绪探针均有单测覆盖。
+
 阶段 7.1 数据库与部署（前三项完成）：
 1. **有界连接池** [已验]：新增 `execution/pool.py`，按 DSN 复用进程级连接池，
    `SQLMATE_POOL_MAX_SIZE` 限制并发连接、`SQLMATE_POOL_ACQUIRE_TIMEOUT_S` 控制获取超时
@@ -48,12 +70,12 @@ pyright 0 错误。跨请求会话恢复与 LangGraph 引入归阶段 7.3
    `docker compose config`（根与 prod）通过；nginx 静态 + `/api` 反代、SSE 逐条到达实测通过。
    2026-12-17 在干净数据卷上实跑 `docker compose up -d --build`：镜像构建成功、三服务健康、
    全量数据导入（orders 99,441 / order_items 112,650），`/api/health` 与 `/api/meta` 正常。
-4. **CI/CD** [假设]：`.github/workflows/ci.yml`（uv sync --frozen → pytest → pyright，
-   前端 job 走 `vars.FRONTEND_REPOSITORY`，前端仓另有自己的 workflow）、
-   `.github/workflows/deploy.yml`（仅在 CI 于 main 成功后构建 GHCR 镜像并 SSH 部署，
-   写 `.last-good-tag`），`deploy/rollback.sh` 支持按上一版 tag 回滚。前端 checkout 统一使用
-   `FRONTEND_REPO_TOKEN`；SSH 配置不完整时部署步骤警告并跳过，不影响镜像发布。
-   仓库当前无 remote，未配置 secrets，流水线未实跑。
+4. **CI/CD** [已验；SSH 部署妥协]：GitHub CI `50052191325` 中后端 `pytest + pyright`、
+   前端类型检查与构建均实际运行通过；CD `50052505184` 中 API / Web 镜像均推送 GHCR 成功，
+   SSH 配置缺失时警告并跳过部署，整体 success。首次 CD 因 owner 含大写触发 GHCR `invalid tag`，
+   `55889a5` 将三处镜像路径统一转小写后通过。`vars.FRONTEND_REPOSITORY` 与
+   `FRONTEND_REPO_TOKEN` 已配置；`deploy/rollback.sh` 保留上一版 tag 回滚能力，
+   服务器 SSH 部署与回滚未实跑 [妥协]。
 5. **Nginx + HTTPS** [妥协]：`deploy/docker-compose.prod.yml` + `deploy/nginx/sqlmate.conf.template`
    （80 跳 HTTPS、TLS 1.2/1.3、HSTS、`client_max_body_size 16k`、`/api` 关 `proxy_buffering`/
    `proxy_cache`、读写超时 300s、`X-Accel-Buffering: no`）。SSE 已用本机 nginx 1.18 实链路验证，
@@ -71,19 +93,52 @@ headless Chrome 实测 DOM 含边界声明、指标卡、配对比较与 3 个 d
 SSE 首事件 <1s，提问 → 澄清 → 恢复 → 24 行结果 → 折线图全链路通过。
 演示窗口结束后已收尾：隧道关闭（原地址返回 530）、`docker compose down` 完成，
 数据卷 `sqlmate_pgdata` 保留，下次 `docker compose up -d` 可直接复用、无需重新导数。
-尚未完成：G7 录屏、CI 实跑（仓库仍无 remote）。
+尚未完成：G7 录屏。
 
 ## 下一步
 
-按 [D19](decisions/d19.md) 收口 7.1 的两件事：
-1. 配置 GitHub remote、`vars.FRONTEND_REPOSITORY` 与统一的 `FRONTEND_REPO_TOKEN` 后实跑 CI；
-   SSH 部署 secrets 与 `vars.PUBLIC_HOST` 仅在实际服务器发布时配置，缺失时 CD 自动跳过部署步骤；
-2. 补 G7 录屏：隧道链路已实测，原临时地址已关闭；面试前按 [deployment.md](deployment.md) 5.1
-   重开 `docker compose up -d` 与 `cloudflared` 隧道即可，数据卷已保留、无需重新导数。
-在有网络的环境补一次 `docker compose up -d --build` 验证镜像构建（2026-12-17 已通过）；证书签发与固定域名可选，不占路径。
-之后进入阶段 7.2 可观测性（结构化日志 + request_id、Sentry、成本看板、就绪检查）与
-7.3 编排层会话恢复。根 compose 已把限流切到 PG（`WEB_STATE_DSN`）；本地 `uvicorn` 直跑时仍需自行配置。
-对外长期开放前仍需修改 `olist_ro` / `olist_state` 初始密码。收敛期间保持 test 封存。
+按 [D19](decisions/d19.md) 收口 7.1 只剩 G7 录屏：隧道链路已实测，原临时地址已关闭；
+面试前按 [deployment.md](deployment.md) 5.1 重开 `docker compose up -d` 与 `cloudflared`
+隧道即可，数据卷已保留、无需重新导数。CI / GHCR 发布已实跑通过，SSH 部署与回滚仅在
+未来有目标服务器时验证，不占 G7 路径；镜像构建已于 2026-12-17 通过，证书签发与固定域名可选。
+之后进入阶段 7.3 编排层会话恢复（LangGraph + checkpointer 落 PG、双实现 A/B）。
+7.3 五条清单已全部落地：
+1. `langgraph` / `langgraph-checkpoint-postgres` 写入 `pyproject.toml` 并锁版本
+   （新增依赖声明闸门测试）。
+2. `agent/clarify/loop.py` 拆成 `run_first_turn` + `continue_after_choice`，恢复路径可跳过
+   检测与 turn 1 生成，单请求回调式行为与轨迹不变。
+3. checkpointer 落 PG：`db/init/07_session_state.sql` 建独立 schema `session_state`
+   （对应上游 MIGRATIONS v0..v9 并登记版本）与 `olist_session` 账号（仅会话表 DML）；
+   新增 `SESSION_DSN` / `SESSION_TTL_S` 配置。注意 `PostgresSaver.setup()` 的
+   `CREATE TABLE IF NOT EXISTS` 需要 schema CREATE 权限，故运行时不调 setup、只校验
+   迁移版本；过期清理由 `prune_expired_sessions` 按 thread 最新 checkpoint 判定并整线程删除。
+4. `sqlmate/orchestration/`（state / graph / checkpointer）：节点 1:1 包装澄清内核，
+   `interrupt` / `Command(resume=option_id)` 承接作答，恢复后结果与单请求路径
+   `to_dict()` 完全一致；新增「evaluation / agent 不得导入图编排」静态扫描测试。
+5. 在线入口替换：`sqlmate/web/session_graph.py` 在配置 `SESSION_DSN` 时接管
+   `/api/ask` / `/api/answer`（`session_id` → `thread_id`，作答走 `Command(resume=...)`），
+   未知 / 过期会话、槽位不符、非法选项返回 `session_not_found` / `slot_mismatch` /
+   `invalid_option` 结构化错误且不静默新建会话；未配置时仍走 `SessionStore`，两条路径
+   共用同一套 SSE 契约，即双实现 A/B 的对照侧。同步接上启动清理与请求侧节流清理
+   （10 分钟一次）、`/api/health/ready` 的会话库探针与 `/api/health` 的 `session_backend`。
+6. 双实现 A/B（[artifacts/ab/](../artifacts/ab/)）：dev 样本、脚本化作答（固定协议默认项），
+   不读 gold、不算 EX。ambiguous 3 条：等价性 100%、恢复正确率 100%、首轮复用率 100%，
+   token 两侧完全相同（13909 = 13909）；clear 3 条等价性 100%、token 6883 = 6883。
+   样本量小、含首次调用暖机（P95 受单条 60s+ 冷启动拉高），只作方向证据，不用于 EX。
+7. 跨进程恢复实测：`uvicorn --workers 2` 下 `/api/ask` 拿到待澄清载荷 → 停服重启 →
+   `/api/answer` 续答成功（`final_turn=2`、`terminated_reason=clarified`、结果 1 行、
+   无错误），同一进程内再走一轮亦通过；两次请求由不同 worker 处理，状态均来自会话库。
+验证：全量 pytest 799 passed / 2 skipped、pyright 0 错误、前端 vitest 8 passed；
+真实 PG 集成测试通过（跨连接恢复、过期清理、`olist_session` 无法读业务表或写 `rate_counters`）。
+交付前自检 `scripts/preflight.py` 已接入 README / AGENTS 快速命令，覆盖沙箱只读、计数器往返、
+会话库迁移版本与模型配置，输出对 DSN 口令脱敏。
+7.3 剩余：G7 录屏；是否在生产 compose 打开 `SESSION_DSN` 由部署决定（不配置即阶段 6 行为）。
+接口契约文档（端点表 / SSE 事件表 / 错误码 / 会话状态机、事件常量与快照测试）不在 7.3 冻结，
+移交阶段 8.1；当前 `/docs` 只有请求体 schema，响应与 SSE 无声明。
+7.2 收尾项：公网部署需设置 `WEB_METRICS_TOKEN` 与前端 / 后端 `SENTRY_DSN`（留空即禁用），
+并在真实数据卷上跑一次 `scripts/metrics_report.py` 确认两张指标表可写；根 compose 已把
+限流切到 PG（`WEB_STATE_DSN`），本地 `uvicorn` 直跑时仍需自行配置。
+对外长期开放前仍需修改 `olist_ro` / `olist_state` / `olist_session` 初始密码。收敛期间保持 test 封存。
 
 阶段 0–6 的清单、验收门与易错点已迁至 `docs/history/stage_N.md`；`plan.md` 只保留
 目标、结论与链接，按「阅读入口」定位后读对应阶段段即可，不必整读。
@@ -107,11 +162,24 @@ SSE 首事件 <1s，提问 → 澄清 → 恢复 → 24 行结果 → 折线图�
 - 当前 Agent 环境的全量集成测试与真实 smoke 仍受受保护配置的访问限制；
   最近验证范围见 [阶段 5 历史](history/stage_5.md)。Pyright 既有错误已清零。
 - 执行错误样本较少，修复率只报方向；网关延迟尖峰对 P95 的影响仍需更多样本判断。
-- 会话 UI 的澄清续跑复用首次检测结论，但仍会重跑基线生成（多一次模型调用）；
-  阶段 7 接入 checkpointer 后由 `interrupt()` / `Command(resume=...)` 消除。
+- 本地数据卷口令：`db/init` 用占位符建 `olist_ro` / `olist_state` / `olist_session`，若 `.env`
+  已配真实口令，`down -v` 重建卷后需用管理员 `ALTER ROLE ... PASSWORD` 同步，否则沙箱全部
+  `connection_error`、图入口 `SESSION_DSN` 认证失败。2026-12-18 已同步 `olist_ro`，
+  smoke 10/10 EX（执行率 100%），确认 7.3 的 loop 拆分无退化；同日为 `olist_session`
+  轮换本地口令后跑通 PG 集成测试与 2 worker 恢复实测（口令不入库、不写文档）。
+- 会话 UI 的澄清续跑：内存实现（未配置 `SESSION_DSN`）仍复用检测结论但会重跑基线生成（多一次
+  模型调用）；配置 `SESSION_DSN` 的图入口由 `interrupt()` / `Command(resume=...)` 承接，恢复
+  实测不重跑首轮、token 与单请求路径相同。
 - 前端开发与构建需要 Node 20+，本机默认 Node 为 12，需先用 nvm 切换；
   启动命令见 [AGENTS.md](../AGENTS.md)。
 - 数据库重建后须同步只读账号密码与配置，避免沙箱认证失败。
+- 指标表 `web_request_metrics` / `web_llm_usage` 只在空数据卷初始化时创建；
+  已有卷需执行 `docker compose down -v` 重建（会丢数据）或手工补跑 `db/init/06_web_metrics.sql`，
+  否则看板接口返回 503、中间件只记日志。
+- `/api/health/ready` 的业务库探针复用有界连接池的建连 / 获取超时（默认 5s 量级），
+  数据库完全不可达时单次探针可能耗时数秒；容器自身健康检查用 `live`，不受影响。
+- 前端打包体积因 `@sentry/react` 与 ECharts 超过 Vite 500KB 提示阈值，属已知取舍；
+  无 DSN 时 Sentry 只初始化空操作，不上报。
 - 限流多 worker 一致性依赖 `WEB_STATE_DSN` 指向的 PG 计数表（`rate_counters`）；
   未配置时降级为单进程内存计数，重启丢失且多 worker 限额被放大，仅可用于本地
   开发，不满足公网验收。公网部署还需修改 `olist_state` 初始密码并填精确 CORS 域名。

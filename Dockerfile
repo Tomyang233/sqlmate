@@ -23,7 +23,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=3)"
 
 # 2 个 worker：限流 / 预算计数走 PG（WEB_STATE_DSN），多 worker 一致
 CMD ["uvicorn", "sqlmate.web.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

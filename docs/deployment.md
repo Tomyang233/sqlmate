@@ -22,7 +22,8 @@
 |---|---|---|
 | `olist` | 数据库管理员，仅初始化 | 建库建表、导入 |
 | `olist_ro` | SQL 沙箱（`SQLMATE_DSN`） | 只读事务 + `statement_timeout`，仅 SELECT |
-| `olist_state` | 限流 / 预算计数（`WEB_STATE_DSN`） | 仅 `rate_counters` 的 SELECT/INSERT/UPDATE |
+| `olist_state` | 限流 / 预算 / 指标（`WEB_STATE_DSN`） | `rate_counters`、`web_request_metrics`、`web_llm_usage` 的 SELECT/INSERT（指标表不授予 UPDATE/DELETE） |
+| `olist_session` | 会话恢复 checkpointer（`SESSION_DSN`，可选） | 仅 `session_state` schema 下四张会话表的 DML，不得访问业务表 |
 
 部署前必须完成的三件事（否则不满足阶段 7.0 的安全基线）：
 
@@ -32,6 +33,9 @@
    未配置 `WEB_STATE_DSN` 时降级为单进程内存计数，重启即丢、多 worker 限额被放大。
 3. `WEB_CORS_ORIGINS` 只填自己的域名（`https://demo.example.com`），不要用 `*`；
    `WEB_TRUST_PROXY=true`，限流才能按真实客户端 IP 计。
+4. 需要「刷新 / 重启 / 多 worker 后续答」时再设 `SESSION_DSN`（容器内主机名用 `postgres`，
+   并带 `options=-csearch_path%3Dsession_state`）；不配置时在线入口保持进程内存会话，
+   行为与阶段 6 一致。
 
 `.env` 不提交、不进镜像：`chmod 400 .env`。Compose 通过 `env_file` 注入，前端产物里没有任何密钥。
 
@@ -49,7 +53,9 @@ docker compose ps             # postgres/api/web 均为 healthy
 2. `02_load.sql` 从只读挂载的 `data/raw`、`data/derived` COPY 全量 CSV；
 3. `03_indexes.sql` 导入后建索引与外键（先建外键会非常慢）；
 4. `04_roles.sql` 建只读账号；
-5. `05_rate_limit.sql` 建 `rate_counters` 与可写账号。
+5. `05_rate_limit.sql` 建 `rate_counters` 与可写账号；
+6. `06_web_metrics.sql` 建 `web_request_metrics` / `web_llm_usage`（成本与运行看板）；
+7. `07_session_state.sql` 建 `session_state` schema 与会话表、`olist_session` 账号（可选，供会话恢复）。
 
 改过 `db/init/` 的脚本必须重建数据卷才会生效（`down -v` 会删数据，谨慎）。
 `data/derived/` 由 `uv run python scripts/normalize_olist.py` 生成，缺失时 `02_load.sql` 会直接失败。
@@ -59,12 +65,29 @@ docker compose ps             # postgres/api/web 均为 healthy
 | 检查 | 命令 | 期望 |
 |---|---|---|
 | 容器 | `docker compose ps` | 三个服务 `healthy` |
-| API 存活 | `curl -fsS localhost:8080/api/health` | `{"ok":true,...}` |
+| API 存活 | `curl -fsS localhost:8080/api/health/live` | `{"ok":true,"status":"live"}` |
+| API 就绪 | `curl -fsS localhost:8080/api/health/ready` | 200，`components.database/state_store` 均 `ok`；任一不可用返回 503 |
 | 数据口径 | `curl -fsS localhost:8080/api/meta` | `demo_trimmed` 为 `true/false/null` |
 | 数据库 | `docker exec sqlmate-pg pg_isready -U olist -d olist` | `accepting connections` |
 | 端口暴露 | `ss -ltnp \| grep 5432` | 只有 `127.0.0.1:5432`，没有 `0.0.0.0` |
 
-健康检查只查进程与元信息，不调用模型、不重跑沙箱，不产生费用。
+`live` 只证明进程能响应；`ready` 检查业务库、限流 / 指标存储与证据目录，不调用模型、
+不执行用户 SQL，因此不产生模型费用。容器 `HEALTHCHECK` 使用 `live`，`ready` 供外部探针使用。
+
+### 4.1 可观测性
+
+- **日志**：`LOG_FORMAT=json` 一行一条，字段含 `request_id`、`session_id`、`route`、`status`、
+  `latency_ms`、`error_code`、`clarify_turns`、`repair_turns`；响应头回写 `X-Request-ID`，
+  前端每个请求自带同一格式 id。默认不记录问题全文、SQL 结果行与凭据。
+- **Sentry**（可选）：`SENTRY_DSN` 留空即禁用，不发起任何上报；启用后以 `SQLMATE_ENV` /
+  `SQLMATE_RELEASE` 区分环境与版本，上报前清除请求体、headers、cookies、query string 与
+  breadcrumbs，并给事件打 `request_id` tag。前端用 `VITE_SENTRY_DSN` 独立初始化。
+- **成本与运行看板**：请求级指标写入 `WEB_STATE_DSN` 的 `web_request_metrics` /
+  `web_llm_usage`（`06_web_metrics.sql`）。可读 `GET /api/metrics/summary?days=7`
+  （公网必须设置 `WEB_METRICS_TOKEN`，请求头 `X-Metrics-Token` 一致），或运行
+  `uv run python scripts/metrics_report.py` 生成静态 HTML（默认 `artifacts/reports/metrics_report.html`）。
+  看板给出请求量、P95、限流 / 预算拦截、`llm_error`、分模型 token 与估算成本，以及每日 token
+  与 `rate_counters` 预算计数的对账差额。
 
 ## 5. HTTPS 与 SSE
 
@@ -185,7 +208,8 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://olist:***@127.
   SSH 配置齐全时才在服务器上 `docker compose pull && up -d`。
 - 可选 SSH 部署配置（仓库 Settings → Secrets）：`SSH_HOST`、`SSH_USER`、`SSH_KEY`、`DEPLOY_PATH`，
   另需 `vars.PUBLIC_HOST` 做发布后健康自检。任一 SSH 配置缺失时只记录 warning 并跳过部署步骤，
-  不影响 CI 与镜像发布。当前仓库尚未配置 remote，流水线未实跑；本轮只验收 CI 与镜像发布。
+  不影响 CI 与镜像发布。2026-12-17 CI `50052191325` 与 CD `50052505184` 已实跑通过，
+  API / Web 镜像均已推送 GHCR；服务器 SSH 部署与回滚尚未实跑。
 
 镜像标签与回滚：
 
