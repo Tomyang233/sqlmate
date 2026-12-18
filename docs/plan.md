@@ -6,8 +6,8 @@
 
 ## 阅读入口
 
-第 1–5 章是稳定契约，基本不动；第 6 章已完成阶段 0–5 只保留目标、结论与链接，
-验收门、易错点与勾选明细在 `docs/history/stage_N.md`。按需读，不整读。
+第 1–5 章是稳定契约，基本不动；第 6 章阶段 0–5 只保留目标、结论与链接，
+验收门、易错点与勾选明细在 `docs/history/stage_N.md`；阶段 6–8 保留完整清单。按需读，不整读。
 
 | 要做什么 | 只读这一处 |
 |---|---|
@@ -204,6 +204,9 @@ flowchart LR
 
 **目标**：把阶段 6 的本地 Demo 变成可公开验证、可恢复、可运维的交付物：公网 HTTPS 只读证据页可直接点开，交互链路在本地一键启动
 与面试窗口的临时隧道上各跑通一次，刷新或重启后会话仍可继续；固定域名与长期在线服务不在交付范围（[D19](decisions/d19.md)）。
+**G7 已通过**：公网只读证据页可点开，本地一键启动与临时隧道各跑通一次交互链路并已录制演示视频；
+限流 / 预算 / 脱敏 / 健康检查实测生效，跨刷新、重启与 2 worker 的会话恢复通过；test 未运行。
+执行记录见 [阶段 7 历史](history/stage_7.md)。
 
 **决策依据**：进程内会话无法跨刷新、多 worker 与重启恢复，LangGraph 只进在线服务层、由进程外 checkpointer 承接状态，评测
 `runner` 保持自研轻量（[D16](decisions/d16.md)）；公网 Demo 优先保证凭据安全、成本上限与故障可追踪，裁剪数据只服务演示。
@@ -242,7 +245,7 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 - [x] 双实现 A/B 只使用 dev 样本与脚本化作答，记录依赖版本、样本量、会话恢复正确率、行为等价性、P95 延迟和 token；退化需可解释，graph 结果不作为 EX 依据（`scripts/orchestration_ab.py` 仅收 `--split dev`；产物 `artifacts/ab/20261218T184813_ab_dev3.json`、`20261218T185020_ab_ambiguous3.json`：等价性 / 恢复正确率 / 首轮复用率 100%，token 两侧相同 6883 / 13909）
 
 **验收门 G7**
-- 公网 HTTPS 只读证据页可直接点开（边界声明、指标卡 run_id / 样本量、配对比较、dev 演示样本，不调模型、不重跑沙箱、不含 test）；「提问 → 流式 → 澄清 → 恢复 → SQL → 结果表 → 图表」在本地一键启动与面试窗口的临时隧道地址上各跑通一次，并留录屏
+- 公网 HTTPS 只读证据页可直接点开（边界声明、指标卡 run_id / 样本量、配对比较、dev 演示样本，不调模型、不重跑沙箱、不含 test）；「提问 → 流式 → 澄清 → 恢复 → SQL → 结果表 → 图表」在本地一键启动与面试窗口的临时隧道地址上各跑通一次（录屏 2026-12-17 已完成，文件不入库）
 - 干净环境按 README 一键启动、CI 全部通过、仓库与前端产物无凭据；跨域拒绝、限流与每日预算拦截实测生效，数据库无公网端口，所有 SQL 仍经沙箱且超时不产生无界重试
 - 同一待澄清会话在刷新、服务重启和至少 2 个 worker 下均可恢复，续答不重复首轮模型调用；非法恢复有明确错误
 - 日志、Sentry 与成本看板能通过 `request_id` 定位同一次请求，且不泄露凭据、问题全文或结果行
@@ -263,27 +266,69 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 
 ### 阶段 8 · M6 收口
 
-**目标**：把成果变成简历数字与可复现材料。
+**目标**：把阶段 0–7 的工程与实验成果固化为可复现、可核对的交付物：test 集只跑最终版一次并封存，
+dev / test、ablation 与误差分析的数字全部由脚本从 `artifacts/runs/` 生成，对外材料与简历条目
+都能在 README 用同一条命令复现。
+
+**决策依据**：模型与编排对照已在 dev 140 上完成（A0 / A1、M2 v2、M3、M2+M3），test 一旦参与调参
+就失去一次性估计的意义，因此收口顺序固定为「先冻结代码与配置 → 再跑 test → 后写材料」，顺序不可颠倒；
+报告复用既有 `scripts/report_run.py`（单 run）与 `scripts/compare_runs.py`（跨 run 配对、噪声带、
+bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点比率的不确定性必须显式给出，不能只报百分比。
 
 #### 8.0 最终评测
 
-- [ ] **test 只跑最终版一次**
-- [ ] 小样本用 k 折或 bootstrap 置信区间
-- [ ] 产出评测报告：dev/test、ablation、误差分析矩阵
+- [ ] 冻结待测版本：记录 tag / commit、模型名、`seed=42`、`temperature=0`、thinking 关闭、
+  system prompt 与 `business_semantics` 的 hash、数据集 sha256、数据库快照 manifest 与代码 hash；
+  冻结后不再改 prompt、口径、检测 / 修复阈值与计分代码，改动任一即视为新实验，不得用 test 验证
+- [ ] **test 只跑最终版一次**：显式传 `--split test`，`run.json` 落盘上述冻结项，`items.jsonl` 逐题写入；
+  跑完即封存，不再用 test 做任何选择或调参；仅基础设施类 `llm_error` 允许同一 run_id `--resume` 补齐，
+  且记录 incident，不改生成参数
+- [ ] 置信区间与噪声带：test 67 条与各切片报 95% 配对 bootstrap（1000 次 / `seed=42`），小切片同时给
+  `3/n` 噪声带；零分母比率写 `null` / `—`，样本量 < 10 标 `insufficient_sample`，不臆造百分比
+- [ ] 评测报告：dev 140 / test 67 的总体与分层（clear / ambiguous / edge、`scope`）EX、执行率、错误分布、
+  延迟与 token；ablation 只列真实跑过的 A0 / A1 / M2 v2 / M3 / M2+M3，未启用的 A2 / A3 标注「未做」；
+  误差分析矩阵按归因标签 × 分层出表，每格带样本数
+- [ ] 汇总报告落 `docs/evaluations/final-report.md`，每个结论链接 run_id 与生成脚本，不手抄产物数字
 
 #### 8.1 交付材料
 
-- [ ] 架构图 + 数据快照说明
-- [ ] 接口契约文档：端点表（方法 / 路径 / 请求体 / 状态码 / 限流与鉴权）、SSE 事件表
-  （`session` / `phase` / `clarification` / `turn` / `result` / `explain` / `chart` / `done` / `error`）、
-  错误码表与会话状态机（`pending → answered / expired`）；事件名与错误码收敛为常量并由测试守住，
-  同时声明 `/docs` 只覆盖请求体 schema、不代表完整契约（阶段 7 只保证行为不变，不新增文档）
-- [ ] 简历条目（带样本量）
-- [ ] 演示录屏；报告与交付材料够用即停
+- [ ] 架构图 + 数据快照说明：主链路（澄清 → 生成 → 沙箱 → 修复 → 图表 / 解释）、评测 `runner` 与在线
+  graph 的边界、数据库账号划分（`olist_ro` / `olist_state` / `olist_session`）与全量快照 manifest；
+  注明演示裁剪库不用于任何 EX 结论
+- [ ] 接口契约文档 `docs/architecture/api-contract.md`：端点表（方法 / 路径 / 请求体 / 状态码 / 限流与鉴权）、
+  SSE 事件表（`session` / `phase` / `clarification` / `turn` / `result` / `explain` / `chart` / `done` / `error`）、
+  错误码表（`session_not_found` / `no_pending_clarification` / `slot_mismatch` / `invalid_option` /
+  `budget_exhausted` / `rate_limited` / `payload_too_large` / `internal_error` 等）与会话状态机
+  （`pending → answered / expired`）；事件名与错误码收敛为常量并由测试守住，同时声明 `/docs` 只覆盖
+  请求体 schema、不代表完整契约
+- [ ] 简历条目：每条数字带样本量与口径（EX、执行率、澄清收益、修复率分母为首轮失败样本数），
+  不写无法复现的百分比
+- [ ] 演示录屏：G7 已录制（提问 → 流式 → 澄清 → 恢复 → SQL → 表格 → 图表 + 证据页只读演示），
+  8.1 只需把录屏与静态证据页地址写入 README，并核对画面无凭据
+- [ ] 复现入口：README 给出「一键启动 → smoke 10 条 → dev 140 → test」的命令顺序与前置条件
+  （数据卷、账号口令同步、模型配置、`.env` 占位符），`scripts/preflight.py` 通过；材料够用即停
 
 **验收门 G8**
-- 所有数字可在 README 复现
-- 每个数字标注样本量 / 置信区间
+- test 只运行一次且产物留档：run_id、冻结项与逐题记录可查，跑后未再改 prompt / 口径 / 检测修复阈值 / 计分代码
+- 所有对外数字（dev / test EX、执行率、澄清收益、修复率、延迟）都能按 README 命令从 `artifacts/runs/`
+  复现，逐条标注样本量与 95% 区间或噪声带，小样本明确标注
+- ablation 只含真实运行过的组，未做组标注「未做」；跨 run 比较经 `compare_runs.py` 校验配置一致
+  （数据集 hash、模型、seed、温度、快照、代码 hash），不一致只报不可配对原因
+- 契约文档与实际 SSE 事件、错误码、状态机一致并由测试守住；架构图与 `docs/architecture.md` 不矛盾
+- 仓库、前端产物、证据页快照与录屏均无凭据，也不含 test 样本或逐题答案
+
+**易错点**
+- 用 test 调参、best-of-N 或多次重跑取最好 → 一次性估计失真；调参一律在 dev，test 只跑最终版一次
+- few-shot 或示例池混入 test，报告里贴 test 逐题样例 → 破坏封存；示例只取 dev 且 leave-one-out
+- 只报 EX 不报样本量与区间，或拿 dev 数字冒充 test → 数字经不起追问；报告与简历必须同口径同来源
+- 手抄产物数字或跨口径拼接（graph 结果当 EX、`ambiguous_intent` 命中当 EX、M2+M3 与 M2 混比）→
+  不可复现；一律由脚本生成并链接 run_id
+- 把未启用的 A2 / A3 写成 0 或「无提升」→ 结论越界；未做就是未做
+- 冻结项漏记 hash / 快照，或 test 跑完又顺手改 prompt → 无法证明一次性；先冻结再跑
+- 只做录屏或只给证据页地址 → 面试官既要点开看，也要自己能跑，两者都要
+
+**纪律**：本阶段只做评测、文档与展示，不优化模型、提示词、口径、检测 / 修复策略或图表；想改的地方
+记入「后续可做」，不动已冻结能力。test 作为最终估计，跑完不再用于任何选择。
 
 ## 7. 评测协议入口
 
