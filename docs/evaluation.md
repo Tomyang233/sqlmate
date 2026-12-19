@@ -12,6 +12,7 @@
 | [阶段 2 · M0 基线协议](evaluations/m0-baseline.md) | 配置冻结、样本范围、计分、产物与裁决层检查 |
 | [阶段 3 · M1 实验协议](evaluations/m1-experiments.md) | 实验组、业务口径版本、运行与 G3 验收 |
 | [M2 多轮计分与 G4 验收](evaluations/m2-acceptance.md) | 多轮计分与验收口径 |
+| [最终评测报告（阶段 8.0）](evaluations/final-report.md) | 冻结版本的 dev / test 主结果、ablation、误差矩阵与复现命令 |
 | [数据集契约与校验](evaluations/dataset-contract.md) | 样本字段、本人数据契约、gold 校验、已有集合与后续规划 |
 
 ## 维护约定

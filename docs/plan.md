@@ -277,36 +277,47 @@ bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点�
 
 #### 8.0 最终评测
 
-- [ ] 冻结待测版本：记录 tag / commit、模型名、`seed=42`、`temperature=0`、thinking 关闭、
+- [x] 冻结待测版本：记录 tag / commit、模型名、`seed=42`、`temperature=0`、thinking 关闭、
   system prompt 与 `business_semantics` 的 hash、数据集 sha256、数据库快照 manifest 与代码 hash；
   冻结后不再改 prompt、口径、检测 / 修复阈值与计分代码，改动任一即视为新实验，不得用 test 验证
-- [ ] **test 只跑最终版一次**：显式传 `--split test`，`run.json` 落盘上述冻结项，`items.jsonl` 逐题写入；
+  （2026-12-18：tag `v1.0-final` / commit `36550ca`，相对 `4d5a17f` 仅文档改动；冻结项写入 tag 注释
+  与 `run.json`，`pytest` 全绿、`preflight.py` 0 fail）
+- [x] **test 只跑最终版一次**：显式传 `--split test`，`run.json` 落盘上述冻结项，`items.jsonl` 逐题写入；
   跑完即封存，不再用 test 做任何选择或调参；仅基础设施类 `llm_error` 允许同一 run_id `--resume` 补齐，
   且记录 incident，不改生成参数
-- [ ] 置信区间与噪声带：test 67 条与各切片报 95% 配对 bootstrap（1000 次 / `seed=42`），小切片同时给
+  （run `20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa`：67/67 落盘，EX 57/67，
+  `llm_error` 0、`gold_error` 0，未续跑、未重跑）
+- [x] 置信区间与噪声带：test 67 条与各切片报 95% 配对 bootstrap（1000 次 / `seed=42`），小切片同时给
   `3/n` 噪声带；零分母比率写 `null` / `—`，样本量 < 10 标 `insufficient_sample`，不臆造百分比
-- [ ] 评测报告：dev 140 / test 67 的总体与分层（clear / ambiguous / edge、`scope`）EX、执行率、错误分布、
+  （单 run 用逐题 EX 的百分位 bootstrap 1000 次 / `seed=42`，跨 run 差值用 `compare_runs.py`
+  配对 2000 次；`report_run.py --ci` 生成）
+- [x] 评测报告：dev 140 / test 67 的总体与分层（clear / ambiguous / edge、`scope`）EX、执行率、错误分布、
   延迟与 token；ablation 只列真实跑过的 A0 / A1 / M2 v2 / M3 / M2+M3，未启用的 A2 / A3 标注「未做」；
   误差分析矩阵按归因标签 × 分层出表，每格带样本数
-- [ ] 汇总报告落 `docs/evaluations/final-report.md`，每个结论链接 run_id 与生成脚本，不手抄产物数字
+- [x] 汇总报告落 `docs/evaluations/final-report.md`，每个结论链接 run_id 与生成脚本，不手抄产物数字
 
 #### 8.1 交付材料
 
-- [ ] 架构图 + 数据快照说明：主链路（澄清 → 生成 → 沙箱 → 修复 → 图表 / 解释）、评测 `runner` 与在线
+- [x] 架构图 + 数据快照说明：主链路（澄清 → 生成 → 沙箱 → 修复 → 图表 / 解释）、评测 `runner` 与在线
   graph 的边界、数据库账号划分（`olist_ro` / `olist_state` / `olist_session`）与全量快照 manifest；
   注明演示裁剪库不用于任何 EX 结论
-- [ ] 接口契约文档 `docs/architecture/api-contract.md`：端点表（方法 / 路径 / 请求体 / 状态码 / 限流与鉴权）、
+  （[架构：在线主链路与运行边界](architecture.md#在线主链路与运行边界)；在线入口未接自修复，
+  修复只在评测链路，已在文档中明示）
+- [x] 接口契约文档 `docs/architecture/api-contract.md`：端点表（方法 / 路径 / 请求体 / 状态码 / 限流与鉴权）、
   SSE 事件表（`session` / `phase` / `clarification` / `turn` / `result` / `explain` / `chart` / `done` / `error`）、
   错误码表（`session_not_found` / `no_pending_clarification` / `slot_mismatch` / `invalid_option` /
   `budget_exhausted` / `rate_limited` / `payload_too_large` / `internal_error` 等）与会话状态机
   （`pending → answered / expired`）；事件名与错误码收敛为常量并由测试守住，同时声明 `/docs` 只覆盖
   请求体 schema、不代表完整契约
-- [ ] 简历条目：每条数字带样本量与口径（EX、执行率、澄清收益、修复率分母为首轮失败样本数），
-  不写无法复现的百分比
+  （常量 `sqlmate/web/contract.py`，双向校验 `tests/unit/test_web_contract.py`；`app.py` 不再有事件名字面量）
+- [x] 简历条目：每条数字带样本量与口径（EX、执行率、澄清收益、修复率分母为首轮失败样本数），
+  不写无法复现的百分比（2026-12-18 已在对话交付，按目标 JD 自行微调，不入仓库）
 - [ ] 演示录屏：G7 已录制（提问 → 流式 → 澄清 → 恢复 → SQL → 表格 → 图表 + 证据页只读演示），
   8.1 只需把录屏与静态证据页地址写入 README，并核对画面无凭据
-- [ ] 复现入口：README 给出「一键启动 → smoke 10 条 → dev 140 → test」的命令顺序与前置条件
+  （README 已写入证据页地址与录屏占位 `待填录屏链接`，待本人补真实链接）
+- [x] 复现入口：README 给出「一键启动 → smoke 10 条 → dev 140 → test」的命令顺序与前置条件
   （数据卷、账号口令同步、模型配置、`.env` 占位符），`scripts/preflight.py` 通过；材料够用即停
+  （[README 复现顺序](../README.md#复现顺序交付核对)；test 标注已封存不重跑）
 
 **验收门 G8**
 - test 只运行一次且产物留档：run_id、冻结项与逐题记录可查，跑后未再改 prompt / 口径 / 检测修复阈值 / 计分代码
