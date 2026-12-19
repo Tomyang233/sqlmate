@@ -11,6 +11,7 @@
 |---|---|
 | 了解生成、澄清、回退与自修复的实际路径 | [Agent 流程图与调用链](architecture/agent-flow.md) |
 | 查询状态、上下文隔离、数据契约、安全与续跑 | [架构契约与运行约束](architecture/contracts.md) |
+| 查询 HTTP 端点、SSE 事件、错误码与会话状态机 | [在线 API 契约](architecture/api-contract.md) |
 
 ## 目录
 
@@ -106,6 +107,7 @@ sqlmate/
     ├── evidence.py            能力证据页聚合：只读 artifacts/runs/，含配对比较
     ├── security.py            限流 / 每日 token 预算：InMemory + PG 计数、IP 取数
     ├── health.py              存活 / 就绪探针：业务库、状态存储、会话恢复库与证据目录
+    ├── contract.py            SSE 事件名与错误码常量（在线契约的唯一技术来源）
     └── stream.py              SSE 帧与结果集序列化
 ```
 
@@ -177,6 +179,60 @@ deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
 | `--clarify --repair` | 完成澄清选答后，runner 调用 `single_case.repair_after_clarify`，必要时追加修复 |
 
 澄清和修复开关默认均关闭。
+
+## 在线主链路与运行边界
+
+用户侧主链路（阶段 6–7 冻结的实现，澄清 → 生成 → 沙箱 → 图表 / 解释）：
+
+```mermaid
+flowchart LR
+    UI["前端 #/chat"] -->|"POST /api/ask"| API["web/app.py<br/>限流 / 预算 / SSE"]
+    API --> Gate{"配置 SESSION_DSN？"}
+    Gate -->|是| Graph["web/session_graph.py<br/>clarify 图 + PG checkpointer"]
+    Gate -->|否| Mem["web/session.py<br/>进程内 SessionStore"]
+    Graph --> Detect["detect_ambiguity<br/>候选生成 → 沙箱 → 结果分歧"]
+    Mem --> Detect
+    Detect --> Gen["run_clarification<br/>基线生成"]
+    Gen --> Sandbox[("execution/sandbox.py<br/>唯一 SQL 出口 · olist_ro 只读")]
+    Sandbox --> Result{"最终轮结果集"}
+    Result -->|"命中歧义"| Ask["clarification 事件<br/>固定选项追问"]
+    Ask -->|"POST /api/answer"| API
+    Result -->|"终态"| Chart["charts.py 选图<br/>explain.py 结论 + 溯源"]
+    Chart --> SSE["SSE: turn / result / explain / chart / done"]
+    SSE --> UI
+```
+
+图中的「图表 / 解释」是在线独占的展示层；评测层不生成图表，只落盘 SQL、结果摘要与 EX。
+**自修复只在评测链路**（`--repair`，`agent/repair/loop.py`），在线入口未接修复节点，
+会话页不展示修复过程；修复能力通过 dev 运行产物与能力证据页的 `repair` 区块呈现。
+
+评测与在线两条链路的边界：
+
+| 维度 | 评测链路 | 在线链路 |
+|---|---|---|
+| 入口 | `evaluation/cli.py` → `runner.evaluate_file` | `web/app.py` 的 `/api/ask`、`/api/answer` |
+| 编排 | 自研轻量调度，直调 `run_turn` / `run_clarification` / `run_repair` | 澄清内核同一套；跨请求恢复由 `orchestration/` 的图 + checkpointer 承接 |
+| 是否经过 graph | 否（`tests/unit/test_orchestration_boundaries.py` 守住） | 配置 `SESSION_DSN` 时是，否则用内存会话 |
+| 作答来源 | 脚本化 oracle 用户模拟器 | 真实用户点选固定选项 |
+| 产物 | `artifacts/runs/<run_id>/`（run.json、items.jsonl、summary.json、failures.md） | 不落盘业务产物，只写指标与结构化日志 |
+| EX | 由 `compare_result_sets` 计算 | 不计算 EX（`final_ex` 为 `null`） |
+
+数据库账号按权限分离，互不复用：
+
+| 账号 | 用途 | 权限 | 配置 |
+|---|---|---|---|
+| `olist_ro` | 沙箱执行所有 SQL（含 gold） | 仅 `public` 业务表 SELECT，只读事务 + `statement_timeout` | `SQLMATE_DSN` |
+| `olist_state` | 限流计数、每日预算、请求指标 | 仅 `rate_counters`、`web_request_metrics`、`web_llm_usage` | `WEB_STATE_DSN` |
+| `olist_session` | LangGraph checkpointer 会话表 | 仅 `session_state` schema 下四张表，不碰业务表 | `SESSION_DSN`（须带 `search_path=session_state`） |
+
+数据快照：
+
+- 全量快照是唯一评测数据源：`data/raw/` 的 9 个 CSV（约 155 万行），行数与 sha256 见
+  [data/manifest.md](../data/manifest.md)，表结构、质量问题与派生城市列见 [数据说明](data.md)。
+- 快照标识由 `execution/snapshot.py` 只读探测一次；全量库无 `demo_snapshot` 表。
+- 演示裁剪库（geolocation 去重 + 订单时间窗）只服务公网 Demo，带 `demo_snapshot` 元信息，
+  `/api/meta` 与页面横幅明示「演示裁剪」；**裁剪库不用于任何 dev / test EX 结论**，
+  评测入口探测到该表会直接拒绝运行，其行数与比率不得写进报告。
 
 ## 调用链
 

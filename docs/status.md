@@ -4,32 +4,34 @@
 
 ## 当前事项
 
-阶段 8.0 · 最终评测（未开始）。阶段 0–7 已收口，G1–G7 全部达成（演示录屏 2026-12-17 完成，
-文件不入仓库）；阶段 7 的执行记录见 [阶段 7 历史](history/stage_7.md)。test 封存未动。
+阶段 8.1 · 交付材料（材料已生成，待补录屏链接）。冻结版本 tag `v1.0-final` / commit `36550ca`
+（相对 `4d5a17f` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
+只跑一次：EX 57/67 = 85.07%（95% bootstrap 76.12%–92.54%），执行率 98.51%，
+`llm_error` 0、`gold_error` 0，未续跑、未重跑。分层：clear 40/44、ambiguous 13/15、edge 4/8；
+首轮 EX 76.12% → 终态 85.07%（追问 6 条，修复触发 3 / 恢复 2 / 退化 0）。产物
+`artifacts/runs/20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa/`，
+报告见 [最终评测报告](evaluations/final-report.md)（ablation 只列真实跑过的四组，A2 / A3 标「未做」）。
 
-阶段 8 的前置已具备：dev 140 有同配置对照（A0 76.43%、A1 85.00%、M2 v2 91.43%、
-M3 87.86%、M2+M3 90.71%），产物在 `artifacts/runs/`；`scripts/report_run.py`（单 run）
-与 `scripts/compare_runs.py`（逐题配对、噪声带、bootstrap 1000 次 / `seed=42`）可直接复用；
-`scripts/preflight.py` 覆盖沙箱只读、计数器往返、会话库迁移版本与模型配置。
+阶段 0–7 已收口，G1–G7 全部达成（演示录屏 2026-12-17 完成，文件不入仓库）；
+阶段 7 的执行记录见 [阶段 7 历史](history/stage_7.md)。test 已按冻结版本跑过并封存，
+不再用于任何选择或调参。dev 140 对照仍在：A0 76.43%、A1 85.00%、M2 v2 91.43%、
+M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`--ci` 给单 run 区间）与
+`scripts/compare_runs.py`（逐题配对、噪声带、bootstrap `seed=42`）生成，不手抄数字。
 
 ## 下一步
 
-阶段 8 顺序固定为「先冻结 → 再跑 test → 后写材料」：
+8.1 材料已生成（2026-12-18），G8 还差「录屏链接写入 README」一项：
 
-1. **冻结待测版本**：记录 tag / commit、模型名、`seed=42`、`temperature=0`、thinking、
-   system prompt 与 `business_semantics` hash、数据集 sha256、数据库快照 manifest 与
-   代码 hash；冻结后不再改 prompt、口径、检测 / 修复阈值与计分代码。
-2. **test 只跑一次**：显式传 `--split test`，跑完封存；仅基础设施类 `llm_error` 允许
-   同一 run_id `--resume` 补齐，并记录 incident，不改生成参数。
-3. **评测报告**：`docs/evaluations/final-report.md`（dev / test、ablation、误差矩阵），
-   数字全部由脚本生成并链接 run_id，带样本量与 95% 区间 / 噪声带；未启用的 A2 / A3
-   标注「未做」，不写成 0。
-4. **交付材料**：架构图与数据快照说明、`docs/architecture/api-contract.md`（端点 /
-   SSE 事件 / 错误码 / 会话状态机，事件名与错误码收敛为常量并由测试守住）、简历条目、
-   录屏链接与静态证据页地址写入 README、README 复现顺序（一键启动 → smoke → dev 140 → test）。
-5. 7.2 收尾：公网部署设置 `WEB_METRICS_TOKEN` 与前后端 `SENTRY_DSN`（留空即禁用），
+1. **交付材料**（8.1）：[架构：在线主链路与运行边界](architecture.md#在线主链路与运行边界)
+   （主链路图、runner / graph 边界、三个账号、全量快照与「裁剪库不用于 EX」）、
+   [在线 API 契约](architecture/api-contract.md)（端点 / SSE 事件 / 错误码 / 状态机；
+   常量在 `sqlmate/web/contract.py`，由 `tests/unit/test_web_contract.py` 双向校验）、
+   [README 复现顺序](../README.md#复现顺序交付核对)；简历条目已在对话交付，不入仓库。
+2. **待本人完成**：把录屏真实链接替换 README 里的 `待填录屏链接` 占位，并核对画面无凭据、
+   无 test 样本；否则 G8 的「材料可点开」一项不闭合。
+3. 7.2 收尾：公网部署设置 `WEB_METRICS_TOKEN` 与前后端 `SENTRY_DSN`（留空即禁用），
    并在真实数据卷跑一次 `scripts/metrics_report.py` 确认两张指标表可写。
-6. 面试前按 [deployment.md](deployment.md) 5.1 重开 `docker compose up -d` 与
+4. 面试前按 [deployment.md](deployment.md) 5.1 重开 `docker compose up -d` 与
    `cloudflared` 隧道（数据卷已保留、无需重新导数）；录屏已于 2026-12-17 完成，无需重录。
 
 环境：本地数据卷口令已同步（`olist_ro`，2026-12-18），smoke 10/10 EX；
@@ -37,12 +39,18 @@ M3 87.86%、M2+M3 90.71%），产物在 `artifacts/runs/`；`scripts/report_run.
 
 ## 已知问题
 
-- test 集封存中：最终版运行前不得再用 test 校验任何改动，也不得作为 few-shot 示例来源。
+- README 的演示录屏链接仍是 `待填录屏链接` 占位（录屏文件不入库），G8 闭合前需替换为真实地址。
+- test 已按冻结版本跑过一次并封存：不再用 test 校验改动、调参或选 few-shot 示例；
+  之后若改 prompt / 口径 / 检测修复阈值或计分代码，一律视为新实验，且没有第二次 test。
+- test 67 失败 10 条以语义为主（wrong_join_path 3、wrong_time_basis 2、
+  wrong_aggregation_grain 2、wrong_filter 1、ambiguous_intent 1），执行错误 1 条
+  （edge_018 期望 `syntax_error`、实得 `execution_error`）；检测触发 11 条分歧中
+  6 条追问（oracle 判 matched）、5 条因槽位与 gold 标注不一致降级回退。
 - 检测 v2 仍有两处边界：ambiguous_013 的两种时间解释在该客户数据上结果相等，
   按「无分歧不追问」保持不检测；ambiguous_025 被检测为 `amount_basis`，
   但数据集标注为 `sales_amount`，评测 oracle 会判 wrong_slot 并回退。
 - 评测运行偶发网关限流：dev140 与组合 run 各有 9 / 5 条 `llm_error`，
-  已按「剔除失败记录后 `--resume`」复跑；test 只跑一次，跑前需预留成本与复跑窗口。
+  已按「剔除失败记录后 `--resume`」复跑；test 本次 `llm_error` 为 0，未触发续跑。
 - 成本守卫生效：`--max-total-tokens` 在记录当前题后中止并返回码 2，
   `scripts/calibrate_detection.py` 同名参数超限时保留已处理样本。
 - 检测比较器归属仍待整理；低优先的归因负向用例和部分歧义标签精化按需处理。
