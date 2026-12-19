@@ -3,12 +3,14 @@
 用法：
     uv run python scripts/report_run.py artifacts/runs/<run_id>
     uv run python scripts/report_run.py artifacts/runs/<run_id> --samples 6
+    uv run python scripts/report_run.py artifacts/runs/<run_id> --ci   # 追加单 run 95% bootstrap 区间
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +67,71 @@ def _clip(text: str, limit: int = 220) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def build_report(run_dir: Path, samples: int) -> str:
+def _bootstrap_ci(
+    flags: list[bool], *, resamples: int, seed: int
+) -> tuple[float, float] | None:
+    """单 run 的百分位 bootstrap 区间；样本为空返回 None，不臆造区间。"""
+    if not flags:
+        return None
+    rng = random.Random(seed)
+    n = len(flags)
+    rates: list[float] = []
+    for _ in range(resamples):
+        hits = sum(1 for _ in range(n) if flags[rng.randrange(n)])
+        rates.append(hits / n)
+    rates.sort()
+    return rates[int(0.025 * resamples)], rates[int(0.975 * resamples) - 1]
+
+
+def _ci_section(
+    records: list[dict[str, Any]], *, resamples: int, seed: int
+) -> list[str]:
+    """总体与类别 / scope / 难度的 95% 区间，分层口径与 summary 的切片一致。"""
+    lines = [
+        "## 置信区间（单 run 95% bootstrap）",
+        "",
+        f"> 对逐题 EX 做百分位 bootstrap：seed={seed}、重采样 {resamples} 次；"
+        "跨 run 的差值区间用 `scripts/compare_runs.py`。",
+        "",
+        "| 切片 | n | EX | 95% CI |",
+        "| --- | ---: | ---: | --- |",
+    ]
+
+    def render(label: str, subset: list[dict[str, Any]]) -> None:
+        flags = [bool(record["final"]["ex"]) for record in subset]
+        ci = _bootstrap_ci(flags, resamples=resamples, seed=seed)
+        if ci is None:
+            lines.append(f"| {label} | 0 | — | — |")
+            return
+        lines.append(
+            f"| {label} | {len(flags)} | {_pct(sum(flags) / len(flags))} | "
+            f"[{_pct(ci[0])}, {_pct(ci[1])}] |"
+        )
+
+    render("总体", records)
+    for field, title in (
+        ("category", "类别"),
+        ("scope", "scope"),
+        ("difficulty", "难度"),
+    ):
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for record in records:
+            key = str(record["sample"].get(field) or "unknown")
+            groups.setdefault(key, []).append(record)
+        for key in sorted(groups):
+            render(f"{title}·{key}", groups[key])
+    lines.append("")
+    return lines
+
+
+def build_report(
+    run_dir: Path,
+    samples: int,
+    *,
+    ci: bool = False,
+    resamples: int = 1000,
+    seed: int = 42,
+) -> str:
     run = _read_json(run_dir / "run.json")
     summary = _read_json(run_dir / "summary.json")
     records = _read_records(run_dir / "items.jsonl")
@@ -135,6 +201,9 @@ def build_report(run_dir: Path, samples: int) -> str:
             "",
         ]
     )
+
+    if ci:
+        lines.extend(_ci_section(records, resamples=resamples, seed=seed))
 
     clarify = summary.get("clarify") or {}
     if clarify.get("enabled"):
@@ -276,9 +345,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="根据 run 目录生成 report.md")
     parser.add_argument("run_dir", type=Path, help="artifacts/runs/<run_id>")
     parser.add_argument("--samples", type=int, default=8, help="报告内列出的失败样例数")
+    parser.add_argument(
+        "--ci", action="store_true", help="追加单 run 95% bootstrap 区间（总体 / 类别 / scope / 难度）"
+    )
+    parser.add_argument("--resamples", type=int, default=1000, help="bootstrap 重采样次数")
+    parser.add_argument("--seed", type=int, default=42, help="bootstrap seed")
     args = parser.parse_args()
 
-    report = build_report(args.run_dir, args.samples)
+    report = build_report(
+        args.run_dir,
+        args.samples,
+        ci=args.ci,
+        resamples=args.resamples,
+        seed=args.seed,
+    )
     output = args.run_dir / "report.md"
     output.write_text(report + "\n", encoding="utf-8")
     print(f"已写入 {output}")

@@ -67,6 +67,29 @@ from sqlmate.observability.summary import (
 from sqlmate.settings import get_settings
 
 from .charts import ChartSpec, build_chart
+from .contract import (
+    ERR_BUDGET_EXHAUSTED,
+    ERR_EMPTY_QUESTION,
+    ERR_INTERNAL,
+    ERR_INVALID_OPTION,
+    ERR_INVALID_WINDOW,
+    ERR_METRICS_UNAUTHORIZED,
+    ERR_METRICS_UNAVAILABLE,
+    ERR_NO_PENDING_CLARIFICATION,
+    ERR_PAYLOAD_TOO_LARGE,
+    ERR_RATE_LIMITED,
+    ERR_SESSION_NOT_FOUND,
+    ERR_SLOT_MISMATCH,
+    SSE_CHART,
+    SSE_CLARIFICATION,
+    SSE_DONE,
+    SSE_ERROR,
+    SSE_EXPLAIN,
+    SSE_PHASE,
+    SSE_RESULT,
+    SSE_SESSION,
+    SSE_TURN,
+)
 from .evidence import RunNotFoundError, build_evidence, list_runs
 from .explain import build_summary, trace_sql
 from .health import probe_readiness
@@ -152,7 +175,7 @@ class RequestSizeLimitMiddleware:
 
     async def _reject(self, send: Callable[[dict[str, Any]], Awaitable[None]]) -> None:
         payload = json.dumps(
-            {"error": {"code": "payload_too_large", "message": "请求体过大"}}
+            {"error": {"code": ERR_PAYLOAD_TOO_LARGE, "message": "请求体过大"}}
         ).encode("utf-8")
         await send(
             {
@@ -208,7 +231,7 @@ def _check_rate(ip: str, scope: str) -> None:
         raise HTTPException(
             status_code=429,
             detail={
-                "code": "rate_limited",
+                "code": ERR_RATE_LIMITED,
                 "message": "请求过于频繁，请稍后重试",
                 "retry_after_s": result.retry_after_s,
             },
@@ -299,10 +322,10 @@ def _record_first_metrics(first: FirstTurn) -> None:
 async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """兜底：只回通用错误，不泄露堆栈、SQL 或敏感配置；详情写日志。"""
     logger.exception("unhandled error on %s %s", request.method, request.url.path)
-    note_error_code("internal_error")
+    note_error_code(ERR_INTERNAL)
     return JSONResponse(
         status_code=500,
-        content={"error": {"code": "internal_error", "message": "服务内部错误，请稍后重试"}},
+        content={"error": {"code": ERR_INTERNAL, "message": "服务内部错误，请稍后重试"}},
     )
 
 
@@ -358,22 +381,22 @@ def metrics_summary(
         if not secrets.compare_digest(supplied, expected):
             raise HTTPException(
                 status_code=401,
-                detail={"code": "metrics_unauthorized", "message": "缺少或错误的口令"},
+                detail={"code": ERR_METRICS_UNAUTHORIZED, "message": "缺少或错误的口令"},
             )
     if not settings.web_state_dsn:
         raise HTTPException(
             status_code=503,
-            detail={"code": "metrics_unavailable", "message": "未配置状态库，指标不可用"},
+            detail={"code": ERR_METRICS_UNAVAILABLE, "message": "未配置状态库，指标不可用"},
         )
     try:
         return build_metrics_summary(settings.web_state_dsn, days=days, env=env)
     except MetricsUnavailableError as exc:
         raise HTTPException(
-            status_code=503, detail={"code": "metrics_unavailable", "message": str(exc)}
+            status_code=503, detail={"code": ERR_METRICS_UNAVAILABLE, "message": str(exc)}
         ) from exc
     except ValueError as exc:
         raise HTTPException(
-            status_code=400, detail={"code": "invalid_window", "message": str(exc)}
+            status_code=400, detail={"code": ERR_INVALID_WINDOW, "message": str(exc)}
         ) from exc
 
 
@@ -433,11 +456,11 @@ def ask(request: Request, payload: AskRequest) -> StreamingResponse:
     if _budget_exhausted(ip):
         note_budget_blocked()
         return _sse_response(
-            _error_events(payload.session_id, "budget_exhausted", "今日模型用量已达上限，请明天再试")
+            _error_events(payload.session_id, ERR_BUDGET_EXHAUSTED, "今日模型用量已达上限，请明天再试")
         )
     question = payload.question.strip()
     if not question:
-        return _sse_response(_error_events(payload.session_id, "empty_question", "问题不能为空"))
+        return _sse_response(_error_events(payload.session_id, ERR_EMPTY_QUESTION, "问题不能为空"))
 
     if graph_enabled(settings):
         session_id = (
@@ -467,7 +490,7 @@ def answer(request: Request, payload: AnswerRequest) -> StreamingResponse:
     if _budget_exhausted(ip):
         note_budget_blocked()
         return _sse_response(
-            _error_events(payload.session_id, "budget_exhausted", "今日模型用量已达上限，请明天再试")
+            _error_events(payload.session_id, ERR_BUDGET_EXHAUSTED, "今日模型用量已达上限，请明天再试")
         )
     if graph_enabled(settings):
         set_session_id(payload.session_id)
@@ -479,28 +502,28 @@ def answer(request: Request, payload: AnswerRequest) -> StreamingResponse:
 
     session = store.get(payload.session_id)
     if session is None:
-        note_error_code("session_not_found")
+        note_error_code(ERR_SESSION_NOT_FOUND)
         return _sse_response(
-            _error_events(payload.session_id, "session_not_found", "会话已失效，请重新提问")
+            _error_events(payload.session_id, ERR_SESSION_NOT_FOUND, "会话已失效，请重新提问")
         )
     set_session_id(session.session_id)
 
     pending = store.pending(session)
     if pending is None:
-        note_error_code("no_pending_clarification")
+        note_error_code(ERR_NO_PENDING_CLARIFICATION)
         return _sse_response(
-            _error_events(session.session_id, "no_pending_clarification", "当前没有待确认的澄清问题")
+            _error_events(session.session_id, ERR_NO_PENDING_CLARIFICATION, "当前没有待确认的澄清问题")
         )
     if payload.slot != pending.slot:
-        note_error_code("slot_mismatch")
+        note_error_code(ERR_SLOT_MISMATCH)
         return _sse_response(
-            _error_events(session.session_id, "slot_mismatch", "澄清槽位与当前问题不一致")
+            _error_events(session.session_id, ERR_SLOT_MISMATCH, "澄清槽位与当前问题不一致")
         )
     option_ids = {option["id"] for option in pending.options}
     if payload.option_id not in option_ids:
-        note_error_code("invalid_option")
+        note_error_code(ERR_INVALID_OPTION)
         return _sse_response(
-            _error_events(session.session_id, "invalid_option", "选项不在澄清协议内")
+            _error_events(session.session_id, ERR_INVALID_OPTION, "选项不在澄清协议内")
         )
     return _sse_response(_answer_events(session, pending, payload.option_id, ip))
 
@@ -513,7 +536,7 @@ def _graph_ask_events(
     ip: str,
 ) -> Iterator[str]:
     """图入口首问：跑完即终态，或挂在澄清中断处只下发待作答载荷。"""
-    yield sse_event("session", {"session_id": session_id, "created_at": time.time()})
+    yield sse_event(SSE_SESSION, {"session_id": session_id, "created_at": time.time()})
 
     def worker(on_phase: Callable[[AgentPhase], None]) -> GraphOutcome:
         return run_question(
@@ -535,9 +558,9 @@ def _graph_ask_events(
         if pending is None:
             yield from _stream_error(session_id, RuntimeError("澄清载荷缺失"))
             return
-        yield sse_event("clarification", {"session_id": session_id, **pending.to_dict()})
+        yield sse_event(SSE_CLARIFICATION, {"session_id": session_id, **pending.to_dict()})
         yield sse_event(
-            "done",
+            SSE_DONE,
             {
                 "session_id": session_id,
                 "final_turn": 1,
@@ -560,7 +583,7 @@ def _graph_answer_events(
     ip: str,
 ) -> Iterator[str]:
     """图入口作答：校验会话 / 槽位 / 选项后从持久化中断点续跑。"""
-    yield sse_event("session", {"session_id": session_id, "created_at": time.time()})
+    yield sse_event(SSE_SESSION, {"session_id": session_id, "created_at": time.time()})
 
     def worker(on_phase: Callable[[AgentPhase], None]) -> GraphOutcome:
         return resume_question(settings, session_id, slot, option_id, on_phase=on_phase)
@@ -582,15 +605,15 @@ def _stream_error(session_id: str, error: object) -> Iterator[str]:
     if isinstance(error, SessionGraphError):
         note_error_code(error.code)
         yield sse_event(
-            "error",
+            SSE_ERROR,
             {"session_id": session_id, "code": error.code, "message": error.message},
         )
         return
     yield sse_event(
-        "error",
+        SSE_ERROR,
         {
             "session_id": session_id,
-            "code": "internal_error",
+            "code": ERR_INTERNAL,
             "message": "服务内部错误，请稍后重试",
         },
     )
@@ -598,7 +621,7 @@ def _stream_error(session_id: str, error: object) -> Iterator[str]:
 
 def _ask_events(session: Session, ip: str) -> Iterator[str]:
     yield sse_event(
-        "session",
+        SSE_SESSION,
         {"session_id": session.session_id, "created_at": session.created_at},
     )
 
@@ -624,7 +647,7 @@ def _answer_events(
     ip: str,
 ) -> Iterator[str]:
     yield sse_event(
-        "session",
+        SSE_SESSION,
         {"session_id": session.session_id, "created_at": session.created_at},
     )
 
@@ -675,10 +698,10 @@ def _run_events(
             box.get("error"),
         )
         yield sse_event(
-            "error",
+            SSE_ERROR,
             {
                 "session_id": session.session_id,
-                "code": "internal_error",
+                "code": ERR_INTERNAL,
                 "message": "服务内部错误，请稍后重试",
             },
         )
@@ -704,7 +727,7 @@ def _stream_phases(
     box: dict[str, Any] = {}
 
     def on_phase(phase: AgentPhase) -> None:
-        events.put({"event": "phase", "data": {"phase": phase.value}})
+        events.put({"data": {"phase": phase.value}})
 
     def run() -> None:
         try:
@@ -725,7 +748,7 @@ def _stream_phases(
             continue
         if item is None:
             break
-        yield sse_event(item["event"], {"session_id": session_id, **item["data"]})
+        yield sse_event(SSE_PHASE, {"session_id": session_id, **item["data"]})
     thread.join()
     return box
 
@@ -736,13 +759,13 @@ def _result_events(
     *,
     pending: PendingClarification | None,
 ) -> Iterator[str]:
-    yield sse_event("turn", {"session_id": session_id, "result": result.to_dict()})
+    yield sse_event(SSE_TURN, {"session_id": session_id, "result": result.to_dict()})
 
     final_turn = result.turns[result.final_turn - 1] if result.turns else None
     execution = final_turn.execution if final_turn is not None else None
     if final_turn is not None and execution is not None:
         yield sse_event(
-            "result",
+            SSE_RESULT,
             {"session_id": session_id, "turn": final_turn.turn, **result_payload(execution)},
         )
         chart = (
@@ -752,7 +775,7 @@ def _result_events(
         )
     else:
         yield sse_event(
-            "result",
+            SSE_RESULT,
             {
                 "session_id": session_id,
                 "turn": result.final_turn,
@@ -774,7 +797,7 @@ def _result_events(
         error_code=final_turn.error_code if final_turn is not None else "no_execution",
     )
     yield sse_event(
-        "explain",
+        SSE_EXPLAIN,
         {
             "session_id": session_id,
             "turn": result.final_turn,
@@ -783,7 +806,7 @@ def _result_events(
         },
     )
     yield sse_event(
-        "chart",
+        SSE_CHART,
         {
             "session_id": session_id,
             "turn": result.final_turn,
@@ -793,12 +816,12 @@ def _result_events(
 
     if pending is not None:
         yield sse_event(
-            "clarification",
+            SSE_CLARIFICATION,
             {"session_id": session_id, **pending.to_dict()},
         )
 
     yield sse_event(
-        "done",
+        SSE_DONE,
         {
             "session_id": session_id,
             "final_turn": result.final_turn,
@@ -821,7 +844,7 @@ def _pending_for(result: ClarifyResult) -> PendingClarification | None:
 
 
 def _error_events(session_id: str | None, code: str, message: str) -> Iterator[str]:
-    yield sse_event("error", {"session_id": session_id, "code": code, "message": message})
+    yield sse_event(SSE_ERROR, {"session_id": session_id, "code": code, "message": message})
 
 
 def _sse_response(events: Iterator[str]) -> StreamingResponse:

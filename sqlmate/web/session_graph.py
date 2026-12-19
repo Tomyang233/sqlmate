@@ -31,6 +31,13 @@ from sqlmate.orchestration.graph import PhaseHook, build_graph, phase_listener
 from sqlmate.orchestration.state import decode_first, decode_result
 from sqlmate.settings import Settings
 
+from .contract import (
+    ERR_INVALID_OPTION,
+    ERR_NO_PENDING_CLARIFICATION,
+    ERR_SESSION_GRAPH,
+    ERR_SESSION_NOT_FOUND,
+    ERR_SLOT_MISMATCH,
+)
 from .session import PendingClarification
 
 logger = logging.getLogger("sqlmate.web")
@@ -44,7 +51,7 @@ _last_prune_at = 0.0
 class SessionGraphError(RuntimeError):
     """在线入口的结构化错误；``code`` 直接下发给前端。"""
 
-    code = "session_graph_error"
+    code = ERR_SESSION_GRAPH
     message = "会话恢复失败"
 
     def __init__(self, message: str | None = None) -> None:
@@ -54,22 +61,22 @@ class SessionGraphError(RuntimeError):
 
 
 class SessionNotFound(SessionGraphError):
-    code = "session_not_found"
+    code = ERR_SESSION_NOT_FOUND
     message = "会话已失效，请重新提问"
 
 
 class NoPendingClarification(SessionGraphError):
-    code = "no_pending_clarification"
+    code = ERR_NO_PENDING_CLARIFICATION
     message = "当前没有待确认的澄清问题"
 
 
 class SlotMismatch(SessionGraphError):
-    code = "slot_mismatch"
+    code = ERR_SLOT_MISMATCH
     message = "澄清槽位与当前问题不一致"
 
 
 class InvalidOption(SessionGraphError):
-    code = "invalid_option"
+    code = ERR_INVALID_OPTION
     message = "选项不在澄清协议内"
 
 
