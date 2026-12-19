@@ -10,6 +10,8 @@
   误追问率、澄清 / 修复 / 归因指标都带 run_id 与样本量。
 - 只回答 Olist 数据集范围内的问题；SQL 与结论由模型生成，可能有误，不作为业务结论。
 - `test` 切分封存，只允许最终版跑一次；证据页与演示只用 dev 样本。
+- 演示录屏（2026-12-17 录制，82 秒，文件不入仓库）：[Release 资产](https://github.com/Tomyang233/sqlmate/releases/download/demo-v1/demo.mp4)；
+  两题演示提问 → 澄清 → SQL → 表格 → 图表，输入过程 4 倍速、结果展示原速，无凭据、无 test 样本。
 
 ## 目录
 
@@ -107,6 +109,36 @@ uv run python scripts/compare_runs.py <run_a> <run_b>          # 配对比较与
 - 所有 SQL（含 gold）只经 `sqlmate.execution.sandbox.execute_sql`，失败结果按裁决层口径判定。
 - 运行产物落在 `artifacts/runs/<run_id>/`，并自动更新 `artifacts/runs/index.md`。
 
+## 复现顺序（交付核对）
+
+前置：`uv sync` 完成；Docker 24+ / Compose v2.20+；并列 checkout 前端仓（Node 20+）；
+`.env` 由 `.env.example` 复制并填入真实值（模型三项 + 两个 DSN，占位符不生效）。
+数据卷为空时先按上文「刚 clone 下来没有数据时」导入；重建过数据卷需把 `olist_ro` /
+`olist_session` 的口令同步为 `.env` 中的值（否则沙箱 `connection_error`）。
+
+```bash
+# 1. 一键启动：postgres → api → web
+docker compose up -d --build
+curl -s localhost:8080/api/health/ready        # 业务库 / 状态库 / 证据目录均 ok
+
+# 2. 交付前自检：沙箱只读、计数器、会话库与模型配置（不调模型、不写业务数据）
+uv run python scripts/preflight.py
+
+# 3. smoke 10 条：确认链路与 EX 未退化（默认 data/eval/smoke.json）
+uv run python -m sqlmate.evaluation.cli
+
+# 4. dev 140：最终交付配置（业务口径 + 澄清 + 自修复），产物落 artifacts/runs/<run_id>/
+uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m2m3 \
+    --business-semantics --clarify --repair
+
+# 5. 报告：单 run 指标 + 95% bootstrap 区间
+uv run python scripts/report_run.py artifacts/runs/<run_id> --ci
+```
+
+test 67 条已按 `v1.0-final` 跑过一次并封存，**不要重跑**；如需核对，命令与产物见
+[最终评测报告](docs/evaluations/final-report.md#复现)。所有对外数字以 `artifacts/runs/`
+的落盘产物为准，不手抄。
+
 ## 演示数据与全量数据
 
 云端 Demo 用裁剪库降低体积（geolocation 去重、限制订单时间范围），构建方式：
@@ -140,5 +172,6 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://..."
 ## 文档入口
 
 - [当前状态与下一步](docs/status.md) · [阶段计划](docs/plan.md) · [架构](docs/architecture.md)
+- [在线 API 契约](docs/architecture/api-contract.md)（端点 / SSE 事件 / 错误码 / 会话状态机）
 - [数据与数据库](docs/data.md) · [评测协议](docs/evaluation.md) · [部署手册](docs/deployment.md)
 - [决策记录](docs/decisions.md)
