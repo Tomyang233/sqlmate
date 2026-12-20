@@ -15,6 +15,7 @@
 | 判断下一步 | [当前状态](status.md)「当前事项 / 下一步」 |
 | 改编号、总览或关键路径 | 第 1–5 章 |
 | 查已完成阶段的验收门与陷阱 | `docs/history/stage_N.md` |
+| 规划 v1 之后的能力补全 | [v2 补全计划](v2-plan.md) |
 
 ## 编号约定
 
@@ -353,3 +354,9 @@ dev 留存产物以 Release 资产 `artifacts-dev-v1` 对外分发，干净克�
 具体见 [EX 与评测指标](evaluations/metrics.md)、[M2 多轮计分](evaluations/m2-acceptance.md)
 及 [数据集契约与切分](evaluations/dataset-contract.md)。实验运行方法见
 [实验执行协议](experiment_protocol.md)。
+
+## 8. 后续版本
+
+v1 已冻结验收，本文件的阶段编号不再扩展。v2 只补 Agent 能力面：RAG 业务知识库、Tool Use / Planning、
+跨会话 Memory、推理侧 vLLM 实证；v2 不重跑 test，也不改 v1 的口径与报告。任务编号 `v2.N`
+只在该文件内有效，验收门与顺序见 [v2 补全计划](v2-plan.md)。
