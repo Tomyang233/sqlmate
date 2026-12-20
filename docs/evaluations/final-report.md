@@ -170,12 +170,15 @@ dev 140（M2+M3）：
 在含 `96d4e81` 的交付版本运行报告脚本。原始评测执行版本记录在冻结标签
 `v1.0-final`（`3579167`；历史重写前 `36550ca`）。test 已封存，以下命令只读取既有记录并生成报告。
 
-Git 忽略 `artifacts/`。复算需要从原评测工作区或授权归档恢复对应 run 目录，
-其中包含 `run.json`、`items.jsonl` 和 `summary.json`。公开展示使用汇总结果；
-test 逐题记录保留在授权环境。当前尚未建立对外的授权产物获取入口。
+Git 忽略 `artifacts/`。复算前先下载
+[dev 产物包 artifacts-dev-v1](https://github.com/Tomyang233/sqlmate/releases/download/artifacts-dev-v1/artifacts-dev-v1.tar.gz)
+（386 008 字节，sha256 `77993c7d73f4326b614bc3b4f3fc4f15f5615dc5c5cfaebb5183340eeb19b4eb`），
+在仓库根 `tar -xzf artifacts-dev-v1.tar.gz` 解出 `artifacts/runs/` 下 5 个 dev run
+（A0 / A1 / M2 v2 / M3 / M2+M3，每个含 `run.json`、`items.jsonl`、`summary.json`、`failures.md`）。
+公开展示使用汇总结果；test 67 的逐题记录只保留在授权环境，不随包分发。
 
 ```bash
-# 冻结 test 的汇总与区间，省略失败样例
+# 冻结 test 的汇总与区间，省略失败样例（需授权环境提供该 run 目录，不随公开包分发）
 uv run python scripts/report_run.py artifacts/runs/20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa \
     --ci --samples 0
 

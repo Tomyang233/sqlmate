@@ -138,7 +138,9 @@ uv run python scripts/report_run.py artifacts/runs/<run_id> --ci
 
 test 67 条已按 `v1.0-final` 跑过一次并封存，**不要重跑**；核对时使用留存产物复算，见
 [最终评测报告](docs/evaluations/final-report.md#复算已有产物)。Git 忽略本地 `artifacts/runs/`，
-干净克隆需从原评测工作区或授权归档恢复对应 run。
+干净克隆先下载 [dev 产物包](https://github.com/Tomyang233/sqlmate/releases/download/artifacts-dev-v1/artifacts-dev-v1.tar.gz)
+（sha256 `77993c7d73f4326b614bc3b4f3fc4f15f5615dc5c5cfaebb5183340eeb19b4eb`，386 KB），
+在仓库根 `tar -xzf artifacts-dev-v1.tar.gz` 解出 5 个 dev run；test 逐题记录只保留在授权环境。
 
 ## 演示数据与全量数据
 

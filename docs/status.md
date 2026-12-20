@@ -4,7 +4,7 @@
 
 ## 当前事项
 
-阶段 8.1 · 交付验收（材料已生成，G8 待核验）。冻结版本 tag `v1.0-final` / commit `3579167`
+阶段 8.1 · 交付验收（G8 已达成，2026-12-20）。冻结版本 tag `v1.0-final` / commit `3579167`
 （历史重写前为 `36550ca`；相对 `a79ea99` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
 只跑一次：EX 57/67 = 85.07%（95% bootstrap 76.12%–92.54%），执行率 98.51%，
 `llm_error` 0、`gold_error` 0，未续跑、未重跑。分层：clear 40/44、ambiguous 13/15、edge 4/8；
@@ -21,12 +21,12 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 ## 下一步
 
 2026-12-19 已用留存产物复算 6 个 run 与 4 组 dev 配对比较，test 未重跑。README
-已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤，并完成历史重写后的重新推送（见下），
-剩余仅证据页的公网复验：
+已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤、完成历史重写后的重新推送，
+并按 G8 逐条复核交付物（结论：五条全部达成）：
 
-1. **公网交付**：2026-12-20 已能访问 GitHub，复验口径为仓库公开可读、Release 资产可下载、
-   画面无凭据与 test 样本；Cloudflare 证据页此前检查遇 DNS 解析失败，仍需换网络复验，
-   并抽查其静态数据只含 dev。
+1. **公网交付（已完成）**：录屏资产 200（5,589,935 字节），画面无凭据与 test 样本；
+   证据页 `sqlmate-evidence.pages.dev` 可访问，`/evidence/index.json` 只有 4 个 dev run（n=140），
+   无 `test` 字样。快照生成于 2026-12-18 20:47，早于 test 运行，dev 数字此后未重跑。
 2. **仓库公开边界（已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
    与仓库外私有 `test.json`（67 条，`/home/yyy/apps/sqlmate-private/`，含原始快照与历史 bundle 备份）；
    `.gitignore` 增加 `data/eval/test*.json` 兜底。已用 `git filter-repo` 从全部历史版本过滤 test 条目
@@ -38,8 +38,11 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 3. **复算产物与区间（已完成）**：`report_run.py --ci` 现覆盖 EX、执行率与延迟（均值 / P50 / P95）
    的 95% bootstrap，并从 `items.jsonl` 与 `summary.json` 互校；`compare_runs.py` 新增
    `--dataset-content-sha256`，用于数据集重打包后的跨版本配对，报告头会写明迁移声明。
-   剩余：对外可分享的汇总材料与授权复算时的产物获取入口仍待明确，
-   复算步骤见 [最终评测报告](evaluations/final-report.md#复算已有产物)。
+   对外入口已补齐：Release 资产 `artifacts-dev-v1`（386,008 字节，sha256 `77993c7d…b4eb`）含
+   5 个 dev run 的完整记录，README 与
+   [最终评测报告](evaluations/final-report.md#复算已有产物) 给出下载、解压与复算命令；
+   解压后跑 `report_run.py --ci` 已实测复现 A0 的 EX 76.43%、执行率 97.86%、延迟 11.70s/62.12s。
+   test 逐题记录仍只在授权环境，不随包分发。
 
 阶段 7 的验收记录见历史。真实部署卷的两张指标表写入仍待验证。若启用公网指标看板或错误上报，
 对应配置为 `WEB_METRICS_TOKEN`、后端 `SENTRY_DSN` 和前端 `VITE_SENTRY_DSN`。
