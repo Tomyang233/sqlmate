@@ -16,7 +16,7 @@ from sqlmate.execution.sandbox import execute_sql
 from sqlmate.settings import PROJECT_ROOT, get_settings
 
 DSN = os.getenv("SQLMATE_DSN") or get_settings().sqlmate_dsn
-GOLD_PATH = PROJECT_ROOT / "data" / "eval" / "gold.json"
+GOLD_PATH = PROJECT_ROOT / "data" / "eval" / "dev.json"
 
 
 def _db_available() -> bool:

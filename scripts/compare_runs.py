@@ -79,13 +79,40 @@ def _clip(text: str, limit: int = 140) -> str:
 
 
 def _validate_comparable(
-    base_run: dict[str, Any], cand_run: dict[str, Any]
-) -> None:
-    """配对比较前确认数据集与共有配置一致，只允许实验变量不同。"""
+    base_run: dict[str, Any],
+    cand_run: dict[str, Any],
+    *,
+    legacy_content_sha256: str | None = None,
+) -> str | None:
+    """配对比较前确认数据集与共有配置一致，只允许实验变量不同。
+
+    数据集文件级 sha256 不同时，只有在「恰好一侧缺少内容哈希」且提供的
+    ``legacy_content_sha256`` 与另一侧内容哈希一致时才放行——对应 test 拆出
+    公开仓库后的文件重打包。返回值非空表示本次比较使用了该迁移声明。
+    """
     base_dataset = base_run.get("dataset") or {}
     cand_dataset = cand_run.get("dataset") or {}
+    migration_note: str | None = None
     if base_dataset.get("sha256") != cand_dataset.get("sha256"):
-        raise ValueError("两次运行的数据集 sha256 不一致，不能配对比较")
+        base_content = base_dataset.get("content_sha256")
+        cand_content = cand_dataset.get("content_sha256")
+        missing = [item is None for item in (base_content, cand_content)]
+        if sum(missing) == 1 and legacy_content_sha256:
+            if base_content is None:
+                base_content = legacy_content_sha256
+            else:
+                cand_content = legacy_content_sha256
+        if not (base_content and cand_content and base_content == cand_content):
+            raise ValueError(
+                "两次运行的数据集内容不一致，不能配对比较；"
+                "若为 test 移出公开仓库导致文件重打包，"
+                "请用 --dataset-content-sha256 显式声明 dev 子集内容哈希"
+            )
+        migration_note = (
+            f"数据集文件重打包：文件级 sha256 不同（`{str(base_dataset.get('sha256'))[:12]}…` → "
+            f"`{str(cand_dataset.get('sha256'))[:12]}…`），dev 子集内容哈希一致 "
+            f"`{str(base_content)[:12]}…`"
+        )
     if base_dataset.get("fast_slice") != cand_dataset.get("fast_slice"):
         raise ValueError("两次运行的 fast 切片配置不一致，不能配对比较")
     base_code = base_run.get("code") or {}
@@ -102,6 +129,7 @@ def _validate_comparable(
     for key in PROTECTED_MODEL_KEYS:
         if base_model.get(key) != cand_model.get(key):
             raise ValueError(f"模型配置 {key} 不一致，不能配对比较")
+    return migration_note
 
 
 def paired_counts(
@@ -349,6 +377,7 @@ def build_comparison(
     *,
     seed: int = 42,
     resamples: int = 2000,
+    legacy_content_sha256: str | None = None,
 ) -> str:
     base_run = _read_json(baseline_dir / "run.json")
     cand_run = _read_json(candidate_dir / "run.json")
@@ -357,7 +386,11 @@ def build_comparison(
     base_records = _read_records(baseline_dir / "items.jsonl")
     cand_records = _read_records(candidate_dir / "items.jsonl")
 
-    _validate_comparable(base_run, cand_run)
+    migration_note = _validate_comparable(
+        base_run,
+        cand_run,
+        legacy_content_sha256=legacy_content_sha256,
+    )
     if set(base_records) != set(cand_records):
         raise ValueError("两次运行的样本 ID 集合不一致，不能配对比较")
 
@@ -388,6 +421,8 @@ def build_comparison(
         f"`{cand_code.get('business_semantics_hash')}` |",
         "",
     ]
+    if migration_note:
+        lines.extend([f"> {migration_note}。", ""])
     lines.extend(_overall_table(base_summary, cand_summary))
     n_total = len(ids)
     net_pp = counts["net"] / n_total if n_total else 0.0
@@ -440,6 +475,11 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="输出路径")
     parser.add_argument("--seed", type=int, default=42, help="bootstrap seed")
     parser.add_argument("--resamples", type=int, default=2000, help="bootstrap 次数")
+    parser.add_argument(
+        "--dataset-content-sha256",
+        default=None,
+        help="历史 run 缺少 dataset.content_sha256 时，显式声明其 dev 子集内容哈希",
+    )
     args = parser.parse_args()
 
     report = build_comparison(
@@ -447,6 +487,7 @@ def main() -> None:
         args.candidate,
         seed=args.seed,
         resamples=args.resamples,
+        legacy_content_sha256=args.dataset_content_sha256,
     )
     output = args.out or (
         args.candidate / f"comparison_vs_{args.baseline.name}.md"

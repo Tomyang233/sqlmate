@@ -22,9 +22,9 @@
 
 ```bash
 uv run python -m scripts.score_m2 freeze \
-  --dataset data/eval/gold.json --output artifacts/m2/targets_dev.json
+  --dataset data/eval/dev.json --output artifacts/m2/targets_dev.json
 uv run python -m scripts.score_m2 score \
-  --dataset data/eval/gold.json --targets artifacts/m2/targets_dev.json \
+  --dataset data/eval/dev.json --targets artifacts/m2/targets_dev.json \
   --baseline-dir artifacts/runs/<A1.1> --run-dir artifacts/runs/<M2>
 ```
 

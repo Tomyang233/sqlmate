@@ -83,22 +83,100 @@ def _bootstrap_ci(
     return rates[int(0.025 * resamples)], rates[int(0.975 * resamples) - 1]
 
 
+def _bootstrap_stat_ci(
+    values: list[float],
+    *,
+    stat: str,
+    resamples: int,
+    seed: int,
+) -> tuple[float, float] | None:
+    """对均值 / 分位数做百分位 bootstrap；样本为空或小于 2 返回 None。"""
+    if len(values) < 2:
+        return None
+    rng = random.Random(seed)
+    n = len(values)
+    stats: list[float] = []
+    for _ in range(resamples):
+        sample = sorted(values[rng.randrange(n)] for _ in range(n))
+        if stat == "mean":
+            stats.append(sum(sample) / n)
+        elif stat == "p50":
+            stats.append(sample[min(n - 1, int(n * 0.5))])
+        else:
+            stats.append(sample[min(n - 1, int(n * 0.95))])
+    stats.sort()
+    return stats[int(0.025 * resamples)], stats[int(0.975 * resamples) - 1]
+
+
+def _final_attempt(record: dict[str, Any]) -> dict[str, Any]:
+    """按 clarify.final_turn 取终态轮次；缺字段时回退到最后一轮。
+
+    final.attempt_count 是总轮数，多轮回退时不能用来选终态。
+    """
+    attempts = record.get("attempts") or []
+    if not attempts:
+        return {}
+    clarify = record.get("clarify") or {}
+    turn = clarify.get("final_turn")
+    if isinstance(turn, int) and 0 < turn <= len(attempts):
+        return attempts[turn - 1]
+    return attempts[-1]
+
+
+def _execution_ok(record: dict[str, Any]) -> bool:
+    """执行通过：优先 final 显式字段，旧记录回退到终态轮次。"""
+    final = record.get("final") or {}
+    if isinstance(final.get("execution_ok"), bool):
+        return final["execution_ok"]
+    return bool(_final_attempt(record).get("execution_ok"))
+
+
+def _record_latency(record: dict[str, Any]) -> float | None:
+    """逐题延迟：顶层优先；否则多轮求和、单轮取终态轮次。"""
+    raw = record.get("latency_s")
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    attempts = record.get("attempts") or []
+    if not attempts:
+        return None
+    if len(attempts) > 1:
+        return sum(float(attempt.get("latency_s") or 0.0) for attempt in attempts)
+    return float(_final_attempt(record).get("latency_s") or 0.0)
+
+
+def _latencies(records: list[dict[str, Any]]) -> list[float]:
+    values: list[float] = []
+    for record in records:
+        value = _record_latency(record)
+        if value is not None:
+            values.append(value)
+    return values
+
+
 def _ci_section(
     records: list[dict[str, Any]], *, resamples: int, seed: int
 ) -> list[str]:
-    """总体与类别 / scope / 难度的 95% 区间，分层口径与 summary 的切片一致。"""
+    """EX、执行率与延迟的 95% 区间；EX 覆盖全部切片，后两者只给总体与类别。"""
     lines = [
         "## 置信区间（单 run 95% bootstrap）",
         "",
-        f"> 对逐题 EX 做百分位 bootstrap：seed={seed}、重采样 {resamples} 次；"
+        f"> 逐题百分位 bootstrap：seed={seed}、重采样 {resamples} 次；"
         "跨 run 的差值区间用 `scripts/compare_runs.py`。",
+        f"> 延迟口径为逐题已记录的模型耗时（单轮=生成，多轮=各轮之和），"
+        "不含检索、沙箱排队与网络；P95 在 n<30 时仅作参考。",
+        "",
+        "### EX",
         "",
         "| 切片 | n | EX | 95% CI |",
         "| --- | ---: | ---: | --- |",
     ]
 
-    def render(label: str, subset: list[dict[str, Any]]) -> None:
-        flags = [bool(record["final"]["ex"]) for record in subset]
+    def render_rate(
+        label: str,
+        subset: list[dict[str, Any]],
+        getter: Any,
+    ) -> None:
+        flags = [bool(getter(record)) for record in subset]
         ci = _bootstrap_ci(flags, resamples=resamples, seed=seed)
         if ci is None:
             lines.append(f"| {label} | 0 | — | — |")
@@ -108,7 +186,11 @@ def _ci_section(
             f"[{_pct(ci[0])}, {_pct(ci[1])}] |"
         )
 
-    render("总体", records)
+    def final_ex(record: dict[str, Any]) -> bool:
+        return bool((record.get("final") or {}).get("ex"))
+
+    render_rate("总体", records, final_ex)
+    by_field: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for field, title in (
         ("category", "类别"),
         ("scope", "scope"),
@@ -118,8 +200,56 @@ def _ci_section(
         for record in records:
             key = str(record["sample"].get(field) or "unknown")
             groups.setdefault(key, []).append(record)
+        by_field[title] = groups
         for key in sorted(groups):
-            render(f"{title}·{key}", groups[key])
+            render_rate(f"{title}·{key}", groups[key], final_ex)
+
+    lines.extend(
+        [
+            "",
+            "### 执行率",
+            "",
+            "| 切片 | n | 执行率 | 95% CI |",
+            "| --- | ---: | ---: | --- |",
+        ]
+    )
+    render_rate("总体", records, _execution_ok)
+    for key in sorted(by_field["类别"]):
+        render_rate(f"类别·{key}", by_field["类别"][key], _execution_ok)
+
+    lines.extend(
+        [
+            "",
+            "### 延迟（秒）",
+            "",
+            "| 切片 | n | 均值 | 均值 95% CI | P50 | P95 | P95 95% CI |",
+            "| --- | ---: | ---: | --- | ---: | ---: | --- |",
+        ]
+    )
+
+    def render_latency(label: str, subset: list[dict[str, Any]]) -> None:
+        values = _latencies(subset)
+        if len(values) < 2:
+            lines.append(f"| {label} | {len(values)} | — | — | — | — | — |")
+            return
+        ordered = sorted(values)
+        mean = sum(values) / len(values)
+        # 与 summary.json 的分位数口径一致：index = min(n-1, int(n*q))
+        p50 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.5))]
+        p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
+        mean_ci = _bootstrap_stat_ci(values, stat="mean", resamples=resamples, seed=seed)
+        p95_ci = _bootstrap_stat_ci(values, stat="p95", resamples=resamples, seed=seed)
+        mean_text = "—" if mean_ci is None else f"[{mean_ci[0]:.2f}s, {mean_ci[1]:.2f}s]"
+        p95_text = "—" if p95_ci is None else f"[{p95_ci[0]:.2f}s, {p95_ci[1]:.2f}s]"
+        lines.append(
+            f"| {label} | {len(values)} | {mean:.2f}s | {mean_text} | "
+            f"{p50:.2f}s | {p95:.2f}s | {p95_text} |"
+        )
+
+    render_latency("总体", records)
+    for key in sorted(by_field["类别"]):
+        render_latency(f"类别·{key}", by_field["类别"][key])
+
     lines.append("")
     return lines
 

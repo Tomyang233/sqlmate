@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-GOLD_PATH = ROOT / "data" / "eval" / "gold.json"
+GOLD_PATH = ROOT / "data" / "eval" / "dev.json"
 DRAFT_PATH = ROOT / "data" / "eval" / "draft.json"
 
 # ---- 配额配置（来源：docs/coverage.md）----

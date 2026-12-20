@@ -19,7 +19,7 @@ from sqlmate.evaluation.dataset.label_check import (
     infer_tables,
 )
 
-GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"
+GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "dev.json"
 
 
 # ---------- infer_operators：正例 ----------

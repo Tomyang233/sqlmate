@@ -8,7 +8,9 @@
 
 ## 样本字段
 
-人工维护的 gold 集统一放在 `data/eval/gold.json`（切分前唯一源），字段规范：
+人工维护的样本统一放在 `data/eval/dev.json`（公开仓库只含 dev 140 条）。
+封存的 test 67 条由 `scripts/export_public_dataset.py` 导出为仓库外只读副本，不入库、
+不参与 few-shot 与调参；两边内容哈希由导出脚本输出，用于跨版本配对校验。字段规范：
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
@@ -82,12 +84,12 @@ demo 客户池已筛选完成，落在 `data/eval/demo_customers.json`，共 10 
 
 约束：
 
-1. `data/eval/gold.json` 的每条样本都必须有 `semantics`，由单测强制；
+1. `data/eval/dev.json` 的每条样本都必须有 `semantics`，由单测强制；
 2. 口径描述必须能落到 gold SQL 的具体写法，不能只写“注意字段拼写”；
 3. ambiguous 样本只写 gold 选中解释的口径，其他候选由 `ambiguity` 记录；
 4. edge 样本的 `notes` 保留易错点，`semantics` 写正确口径；
 5. `semantics` 会写入 `items.jsonl` 的 `sample` 块，并在 `failures.md` 中展示，
-   校准失败样本时不需要回查 `gold.json`。
+   校准失败样本时不需要回查数据集文件。
 
 ## gold 校验
 
@@ -95,7 +97,7 @@ demo 客户池已筛选完成，落在 `data/eval/demo_customers.json`，共 10 
 
 ```bash
 uv run python -m sqlmate.evaluation.dataset.validate
-uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/gold.json
+uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/dev.json
 ```
 
 校验项：
@@ -116,10 +118,12 @@ uv run python -m sqlmate.evaluation.dataset.validate --file data/eval/gold.json
 
 ## 阶段 1 样例集（已切分）
 
-- 位置：`data/eval/gold.json`
-- 当前规模：207 条（Clear 127 / Ambiguous 50 / Edge 30）
+- 位置：公开仓库为 `data/eval/dev.json`（140 条）；封存的 test 67 条在仓库外只读副本
+- 切分前规模：207 条（Clear 127 / Ambiguous 50 / Edge 30）
 - 校验结果：207/207 通过（可执行、稳定、未截断、歧义候选有分歧）
 - 切分：`scripts/split_eval.py`，seed=42 分层切分，dev 140 / test 67；test 已封存
+- 导出：`scripts/export_public_dataset.py` 同时输出 dev / test 内容哈希，
+  用于与拆分前 run 的配对校验（见 `docs/evaluation.md` 运行协议）
 
 ## 后续评测集规划
 

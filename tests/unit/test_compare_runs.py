@@ -170,19 +170,23 @@ def _write_run(
     semantics_hash: str | None,
     dataset_sha: str = "data",
     fast_slice: dict | None = None,
+    content_sha256: str | None = None,
 ) -> None:
     path.mkdir()
     ex = sum(1 for record in records if record["final"]["ex"])
     total = len(records)
+    dataset = {
+        "sha256": dataset_sha,
+        "split": "dev",
+        "sample_count": total,
+        "fast_slice": fast_slice,
+    }
+    if content_sha256 is not None:
+        dataset["content_sha256"] = content_sha256
     run = {
         "run_id": run_id,
         "stage": stage,
-        "dataset": {
-            "sha256": dataset_sha,
-            "split": "dev",
-            "sample_count": total,
-            "fast_slice": fast_slice,
-        },
+        "dataset": dataset,
         "code": {
             "system_prompt_hash": "prompt",
             "schema_hash": "schema",
@@ -338,6 +342,27 @@ def test_main_writes_report_to_candidate_dir(tmp_path, monkeypatch):
     assert "seed=42、2000 次" in output.read_text(encoding="utf-8")
 
 
+def test_build_comparison_writes_dataset_migration_note(tmp_path):
+    content = "c" * 64
+    base = tmp_path / "base"
+    cand = tmp_path / "cand"
+    _write_run(
+        base, "base", "m0", [_record("s1", True)], semantics_hash=None,
+        dataset_sha="old-file",
+    )
+    _write_run(
+        cand, "cand", "m1", [_record("s1", True)], semantics_hash=None,
+        dataset_sha="new-file", content_sha256=content,
+    )
+
+    report = build_comparison(
+        base, cand, resamples=10, legacy_content_sha256=content
+    )
+
+    assert "数据集文件重打包" in report
+    assert content[:12] in report
+
+
 def test_validate_comparable_rejects_fast_slice_mismatch():
     base = _run()  # dataset 无 fast_slice
     # 全量 vs fast 切片不能配对
@@ -347,6 +372,34 @@ def test_validate_comparable_rejects_fast_slice_mismatch():
         )
     # 两个 run 都不带 fast_slice（全量）可以配对
     assert _validate_comparable(base, _run()) is None
+
+
+def test_validate_comparable_allows_repackage_only_with_declared_content_hash():
+    content = "9120db25aac4"
+    legacy = _run(dataset={"sha256": "old-file"})  # 历史 run 无 content_sha256
+    repacked = _run(dataset={"sha256": "new-file", "content_sha256": content})
+
+    note = _validate_comparable(legacy, repacked, legacy_content_sha256=content)
+    assert note and "重打包" in note and content[:12] in note
+
+    # 声明值与实际内容哈希不一致 → 仍拒绝
+    with pytest.raises(ValueError, match="数据集"):
+        _validate_comparable(legacy, repacked, legacy_content_sha256="deadbeef")
+
+    # 两侧都缺 content_sha256 时不得用同一声明蒙混过关（防误配）
+    with pytest.raises(ValueError, match="数据集"):
+        _validate_comparable(
+            legacy,
+            _run(dataset={"sha256": "other-file"}),
+            legacy_content_sha256=content,
+        )
+
+    # 两侧都有内容哈希且一致 → 放行
+    note = _validate_comparable(
+        _run(dataset={"sha256": "a", "content_sha256": content}),
+        _run(dataset={"sha256": "b", "content_sha256": content}),
+    )
+    assert note and content[:12] in note
 
 
 def test_build_comparison_marks_signal_slice(tmp_path, monkeypatch):

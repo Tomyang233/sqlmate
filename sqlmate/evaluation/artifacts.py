@@ -40,6 +40,7 @@ from sqlmate.agent.repair.protocol import (
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
 from ..settings import PROJECT_ROOT, Settings, get_settings
+from .dataset.dataset import content_sha256
 from .dataset.dataset import EvalSample
 
 SCHEMA_VERSION = 1
@@ -225,6 +226,8 @@ def _build_meta(
         "dataset": {
             "path": _relative(dataset_path),
             "sha256": sha256_file(dataset_path),
+            # 内容规范化哈希：文件重打包（如 test 移出仓库）后仍可证明样本内容未变
+            "content_sha256": content_sha256(dataset_path),
             "sample_count": sample_count,
             "split": split,
             "limit": limit,

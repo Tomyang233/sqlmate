@@ -1,16 +1,16 @@
 # 当前状态
 
-> 更新于 2026-12-18。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-19。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
-阶段 8.1 · 交付材料（材料已生成，待补录屏链接）。冻结版本 tag `v1.0-final` / commit `36550ca`
+阶段 8.1 · 交付验收（材料已生成，G8 待核验）。冻结版本 tag `v1.0-final` / commit `36550ca`
 （相对 `4d5a17f` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
 只跑一次：EX 57/67 = 85.07%（95% bootstrap 76.12%–92.54%），执行率 98.51%，
 `llm_error` 0、`gold_error` 0，未续跑、未重跑。分层：clear 40/44、ambiguous 13/15、edge 4/8；
 首轮 EX 76.12% → 终态 85.07%（追问 6 条，修复触发 3 / 恢复 2 / 退化 0）。产物
 `artifacts/runs/20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa/`，
-报告见 [最终评测报告](evaluations/final-report.md)（ablation 只列真实跑过的四组，A2 / A3 标「未做」）。
+报告见 [最终评测报告](evaluations/final-report.md)（ablation 只列A0 基线与实际运行的四个对照组，A2 / A3 标「未做」）。
 
 阶段 0–7 已收口，G1–G7 全部达成（演示录屏 2026-12-17 完成，文件不入仓库）；
 阶段 7 的执行记录见 [阶段 7 历史](history/stage_7.md)。test 已按冻结版本跑过并封存，
@@ -20,31 +20,36 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 
 ## 下一步
 
-8.1 材料已生成（2026-12-18），G8 还差「录屏链接写入 README」一项：
+2026-12-19 已用留存产物复算 6 个 run 与 4 组 dev 配对比较，test 未重跑。README
+已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤（见下），剩余为公网复验与历史重写：
 
-1. **交付材料**（8.1）：[架构：在线主链路与运行边界](architecture.md#在线主链路与运行边界)
-   （主链路图、runner / graph 边界、三个账号、全量快照与「裁剪库不用于 EX」）、
-   [在线 API 契约](architecture/api-contract.md)（端点 / SSE 事件 / 错误码 / 状态机；
-   常量在 `sqlmate/web/contract.py`，由 `tests/unit/test_web_contract.py` 双向校验）、
-   [README 复现顺序](../README.md#复现顺序交付核对)；简历条目已在对话交付，不入仓库。
-2. **待本人完成**：把录屏真实链接替换 README 里的 `待填录屏链接` 占位，并核对画面无凭据、
-   无 test 样本；否则 G8 的「材料可点开」一项不闭合。
-3. 7.2 收尾：公网部署设置 `WEB_METRICS_TOKEN` 与前后端 `SENTRY_DSN`（留空即禁用），
-   并在真实数据卷跑一次 `scripts/metrics_report.py` 确认两张指标表可写。
-4. 面试前按 [deployment.md](deployment.md) 5.1 重开 `docker compose up -d` 与
-   `cloudflared` 隧道（数据卷已保留、无需重新导数）；录屏已于 2026-12-17 完成，无需重录。
+1. **公网交付**：本次检查 GitHub 录屏和 Cloudflare 证据页均遇到 DNS 解析失败，网页检索也无法打开。
+   待在可联网环境确认录屏可播放、画面无凭据及 test 样本，并抽查已发布证据页及其静态数据只含 dev。
+2. **仓库公开边界（本地已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
+   与仓库外私有 `test.json`（67 条，`/home/yyy/apps/sqlmate-private/`，含原始快照与历史 bundle 备份）；
+   `.gitignore` 增加 `data/eval/test*.json` 兜底。**待办**：用 `git filter-repo` 从历史各版本中
+   过滤掉 test 条目（保留全部提交消息、作者与时间，仅 hash 变化），再推送到新远程；
+   `docs/` 中 `v1.0-final` / `36550ca` 的引用需同步为"历史重写前 hash"。
+3. **复算产物与区间（已完成）**：`report_run.py --ci` 现覆盖 EX、执行率与延迟（均值 / P50 / P95）
+   的 95% bootstrap，并从 `items.jsonl` 与 `summary.json` 互校；`compare_runs.py` 新增
+   `--dataset-content-sha256`，用于数据集重打包后的跨版本配对，报告头会写明迁移声明。
+   剩余：对外可分享的汇总材料与授权复算时的产物获取入口仍待明确，
+   复算步骤见 [最终评测报告](evaluations/final-report.md#复算已有产物)。
+
+阶段 7 的验收记录见历史。真实部署卷的两张指标表写入仍待验证。若启用公网指标看板或错误上报，
+对应配置为 `WEB_METRICS_TOKEN`、后端 `SENTRY_DSN` 和前端 `VITE_SENTRY_DSN`。
+面试前按 [部署说明](deployment.md) 5.1 启动 Compose 与临时隧道，现有数据卷可复用。
 
 环境：本地数据卷口令已同步（`olist_ro`，2026-12-18），smoke 10/10 EX；
-公网证据页 `https://sqlmate-evidence.pages.dev` 可点开；前端开发与构建需 Node 20+。
+公网证据页已于阶段 7 实测可访问，本次待复验；前端开发与构建需 Node 20+。
 
 ## 已知问题
 
-- README 的演示录屏链接仍是 `待填录屏链接` 占位（录屏文件不入库），G8 闭合前需替换为真实地址。
 - test 已按冻结版本跑过一次并封存：不再用 test 校验改动、调参或选 few-shot 示例；
   之后若改 prompt / 口径 / 检测修复阈值或计分代码，一律视为新实验，且没有第二次 test。
 - test 67 失败 10 条以语义为主（wrong_join_path 3、wrong_time_basis 2、
   wrong_aggregation_grain 2、wrong_filter 1、ambiguous_intent 1），执行错误 1 条
-  （edge_018 期望 `syntax_error`、实得 `execution_error`）；检测触发 11 条分歧中
+  （1 条 edge 样本期望 `syntax_error`、实得 `execution_error`）；检测触发 11 条分歧中
   6 条追问（oracle 判 matched）、5 条因槽位与 gold 标注不一致降级回退。
 - 检测 v2 仍有两处边界：ambiguous_013 的两种时间解释在该客户数据上结果相等，
   按「无分歧不追问」保持不检测；ambiguous_025 被检测为 `amount_basis`，
@@ -59,7 +64,7 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 - 评测产物不落盘结果行：证据页「答案」块只展示行数 / 是否截断 / 耗时与折叠 SQL，
   D 组只对比行数与结果哈希；列 / 行级差异不可还原。这是既有产物的取舍，不回改历史 run。
 - 证据页配对比较允许 stage 不同（如 M2 → M2+M3，stage 即实验变量），但数据集 hash、
-  模型、seed、温度、数据库快照与代码 hash 必须一致，否则只报不可配对原因。
+  fast 切片、模型配置、数据库快照、schema 与 system prompt hash 必须一致，否则只报不可配对原因。
 - 执行错误样本较少，修复率只报方向；网关延迟尖峰对 P95 的影响仍需更多样本判断。
 - 本地数据卷口令：`db/init` 用占位符建 `olist_ro` / `olist_state` / `olist_session`，
   若 `.env` 已配真实口令，`down -v` 重建卷后需用管理员 `ALTER ROLE ... PASSWORD` 同步，

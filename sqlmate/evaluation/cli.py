@@ -3,10 +3,10 @@
 运行：
     uv run python -m sqlmate.evaluation.cli
     uv run python -m sqlmate.evaluation.cli --limit 5
-    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m0  # 阶段 2 M0 基线
-    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m1 \\
+    uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m0  # 阶段 2 M0 基线
+    uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m1 \\
         --business-semantics                                                  # 阶段 3 A1 口径组
-    uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json      # 含 test 时会拒绝，必须显式 --split
+    uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json      # 含 test 时会拒绝，必须显式 --split
     uv run python -m sqlmate.evaluation.cli --no-save
 """
 

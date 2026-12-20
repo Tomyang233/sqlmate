@@ -109,7 +109,11 @@ def test_seal(samples: list[dict[str, Any]]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="按 (category, difficulty) 分层切分 dev / test")
-    parser.add_argument("--file", default="data/eval/gold.json")
+    parser.add_argument(
+        "--file",
+        default="data/eval/dev.json",
+        help="切分前的合并集；公开仓库已切分，仅在新增样本重新切分时指定",
+    )
     parser.add_argument("--test-size", type=int, default=DEFAULT_TEST_SIZE)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--dry-run", action="store_true", help="只打印结果，不写回文件")

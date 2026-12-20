@@ -227,7 +227,7 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 - [x] 公开仓库补齐 README、环境变量示例、Docker Compose 与初始化脚本；从干净环境一键启动前端、后端和数据库，并提供健康检查、初始化顺序与停止命令
 - [x] GitHub Actions CI 覆盖 `pytest`、Pyright、前端类型检查与构建；CD 仅在 CI 通过后发布，保留上一可用版本以便回滚（已实跑：CI `50052191325` 两 job 全绿；CD `50052505184` API / Web 镜像推 GHCR 成功，SSH 未配置按预期跳过；`55889a5` 修复 GHCR 小写路径）
 - [x] Nginx 反代与 SSE 关缓冲在本机 1.18 实链路验证（`deploy/nginx/sqlmate.conf.template`：80 跳 HTTPS、TLS 1.2/1.3、HSTS、16k 请求上限、`proxy_buffering off`、读写超时 300s）；同一份配置供隧道反代复用
-- [x] 公网只读证据页：把指定 run 导出为静态快照并托管到 Cloudflare Pages / GitHub Pages 子域（自带 HTTPS、不占自有设备）；需补导出脚本与前端本地 JSON 回退（证据页现依赖 `/api/evidence`），导出物标注 run_id 与生成时间，不含 test 样本与 `candidate_sqls`（已发布 `https://sqlmate-evidence.pages.dev`）
+- [x] 公网只读证据页：把指定 run 导出为静态快照并托管到 Cloudflare Pages / GitHub Pages 子域（自带 HTTPS、不占自有设备）；使用 `scripts/export_evidence.py` 与前端静态 JSON 回退，导出物标注 run_id 与生成时间，不含 test 样本与 `candidate_sqls`（已发布 `https://sqlmate-evidence.pages.dev`）
 - [x] 交互 Demo 用 `cloudflared` 出站隧道（`*.trycloudflare.com`，免费 HTTPS、无需公网 IP、不改路由器）临时开放，只在面试窗口开启；固定域名（DuckDNS 免费二级域 + 免费证书等）属可选，不作验收前提（已实测：HTTP/2 隧道，SSE 首事件 <1s，澄清 → 恢复 → 结果 24 行 / 图表；地址每次重启变化，录屏归 G7）
 
 #### 7.2 可观测性
@@ -238,7 +238,7 @@ Demo 只在面试窗口开隧道（[D19](decisions/d19.md)）。本阶段不调�
 
 #### 7.3 编排层会话恢复
 
-- [x] `langgraph` 写入 `pyproject.toml` 直接依赖并锁版本（当前仅为 `langchain` 传递依赖，不得依赖隐式安装）；`session_id` 映射 `thread_id`，澄清追问用 `interrupt()` / `Command(resume=option_id)` 承接，在线入口替换同步 `answer_callback`；未知、过期会话或非法选项返回结构化错误，不静默新建会话（`langgraph==1.2.25` + `tests/unit/test_dependencies.py` 守版本；`sqlmate/web/session_graph.py`：`session_not_found` / `no_pending_clarification` / `slot_mismatch` / `invalid_option`；`/api/ask`、`/api/answer` 按 `SESSION_DSN` 分流）
+- [x] `langgraph` 写入 `pyproject.toml` 直接依赖并锁版本（此前由 `langchain` 传递安装，现为直接依赖）；`session_id` 映射 `thread_id`，澄清追问用 `interrupt()` / `Command(resume=option_id)` 承接，在线入口替换同步 `answer_callback`；未知、过期会话或非法选项返回结构化错误，不静默新建会话（`langgraph==1.2.25` + `tests/unit/test_dependencies.py` 守版本；`sqlmate/web/session_graph.py`：`session_not_found` / `no_pending_clarification` / `slot_mismatch` / `invalid_option`；`/api/ask`、`/api/answer` 按 `SESSION_DSN` 分流）
 - [x] checkpointer 落 PostgreSQL：建表脚本入 `db/init/`，会话状态使用仅授权会话表的独立可写账号，不复用只读 `olist_ro`；注明空数据卷初始化要求，并定义会话过期与清理策略（`db/init/07_session_state.sql` + `olist_session`，`search_path=session_state`；运行时不调 `setup()`，只校验迁移版本 9；`SESSION_TTL_S` 默认 7200，启动清理 + 请求侧 600s 节流，过期先 `delete_thread` 再报错）
 - [x] graph 节点 1:1 包装现有 `run_turn` / `detect_ambiguity` / `run_repair`；先在测试全绿的检查点完成包装，再独立替换在线回调；增加测试守住 `runner` 不导入图编排（`sqlmate/orchestration/graph.py`；边界由 `tests/unit/test_orchestration_boundaries.py` AST 扫描守住，`test_orchestration_graph.py` / `test_web_session_graph.py` 覆盖中断→恢复不重跑）
 - [x] 刷新、服务重启与至少 2 个 worker 下，同一 `session_id` 均能恢复待澄清槽位、固定选项与当前轮次并继续作答；恢复时不得重跑首轮生成 / 检测或重复计费（`uvicorn --workers 2` + 真实 PG 实测：`/api/ask` 挂起 `time_range` → 停服重启 → `/api/answer` 成功，`final_turn=2` / `terminated_reason=clarified`；单测断言中断后恢复 `detections==1`、`generations==2`）
@@ -287,7 +287,7 @@ bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点�
   且记录 incident，不改生成参数
   （run `20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa`：67/67 落盘，EX 57/67，
   `llm_error` 0、`gold_error` 0，未续跑、未重跑）
-- [x] 置信区间与噪声带：test 67 条与各切片报 95% 配对 bootstrap（1000 次 / `seed=42`），小切片同时给
+- [x] 置信区间与噪声带：test 67 条与各切片报 95% 百分位 bootstrap（1000 次 / `seed=42`），小切片同时给
   `3/n` 噪声带；零分母比率写 `null` / `—`，样本量 < 10 标 `insufficient_sample`，不臆造百分比
   （单 run 用逐题 EX 的百分位 bootstrap 1000 次 / `seed=42`，跨 run 差值用 `compare_runs.py`
   配对 2000 次；`report_run.py --ci` 生成）
@@ -313,18 +313,22 @@ bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点�
 - [x] 简历条目：每条数字带样本量与口径（EX、执行率、澄清收益、修复率分母为首轮失败样本数），
   不写无法复现的百分比（2026-12-18 已在对话交付，按目标 JD 自行微调，不入仓库）
 - [ ] 演示录屏：G7 已录制（提问 → 流式 → 澄清 → 恢复 → SQL → 表格 → 图表 + 证据页只读演示），
-  8.1 只需把录屏与静态证据页地址写入 README，并核对画面无凭据
-  （README 已写入证据页地址与录屏占位 `待填录屏链接`，待本人补真实链接）
-- [x] 复现入口：README 给出「一键启动 → smoke 10 条 → dev 140 → test」的命令顺序与前置条件
+  README 已录入录屏 Release 资产和静态证据页地址，待验收时复核两处可访问，
+  并检查录屏画面与已发布静态数据。
+- [x] 复现入口：README 给出「一键启动 → smoke 10 条 → dev 140 → 复算留存报告」的命令顺序与前置条件
   （数据卷、账号口令同步、模型配置、`.env` 占位符），`scripts/preflight.py` 通过；材料够用即停
   （[README 复现顺序](../README.md#复现顺序交付核对)；test 标注已封存不重跑）
 
-**验收门 G8**
+**验收门 G8（待验收）**
+
+当前缺项见 [状态页](status.md#下一步)。Git 跟踪的 gold 数据含 test 样本和 gold SQL，
+公开范围待确认。
+
 - test 只运行一次且产物留档：run_id、冻结项与逐题记录可查，跑后未再改 prompt / 口径 / 检测修复阈值 / 计分代码
 - 所有对外数字（dev / test EX、执行率、澄清收益、修复率、延迟）都能按 README 命令从 `artifacts/runs/`
   复现，逐条标注样本量与 95% 区间或噪声带，小样本明确标注
 - ablation 只含真实运行过的组，未做组标注「未做」；跨 run 比较经 `compare_runs.py` 校验配置一致
-  （数据集 hash、模型、seed、温度、快照、代码 hash），不一致只报不可配对原因
+  （数据集 hash、fast 切片、模型配置、快照、schema 与 system prompt hash），不一致只报不可配对原因
 - 契约文档与实际 SSE 事件、错误码、状态机一致并由测试守住；架构图与 `docs/architecture.md` 不矛盾
 - 仓库、前端产物、证据页快照与录屏均无凭据，也不含 test 样本或逐题答案
 

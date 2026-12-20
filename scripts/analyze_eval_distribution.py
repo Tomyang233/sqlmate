@@ -146,7 +146,7 @@ def markdown(report: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=Path(__file__).resolve().parents[1] / "data/eval/gold.json")
+    parser.add_argument("--input", type=Path, default=Path(__file__).resolve().parents[1] / "data/eval/dev.json")
     parser.add_argument("--output", type=Path, help="保存 JSON 与 Markdown 的父目录；省略时只打印报告")
     args = parser.parse_args()
     try:

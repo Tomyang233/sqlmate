@@ -23,7 +23,7 @@ from sqlmate.agent.clarify.detect import DETECTION_VERSION, detect_ambiguity
 from sqlmate.evaluation.dataset.dataset import load_samples
 from sqlmate.settings import PROJECT_ROOT, get_settings
 
-DEFAULT_FILE = PROJECT_ROOT / "data" / "eval" / "gold.json"
+DEFAULT_FILE = PROJECT_ROOT / "data" / "eval" / "dev.json"
 DEFAULT_CATEGORIES = ("ambiguous", "clear")
 
 

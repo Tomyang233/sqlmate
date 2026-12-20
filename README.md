@@ -9,7 +9,8 @@
 - 能力证据页 `#/evidence`：只读 `artifacts/runs/` 的 dev 运行产物，不调模型、不重跑沙箱；
   误追问率、澄清 / 修复 / 归因指标都带 run_id 与样本量。
 - 只回答 Olist 数据集范围内的问题；SQL 与结论由模型生成，可能有误，不作为业务结论。
-- `test` 切分封存，只允许最终版跑一次；证据页与演示只用 dev 样本。
+- `test` 切分封存，只允许最终版跑一次；**公开仓库只保留 `data/eval/dev.json`（140 条）**，
+  test 67 条已移到仓库外只读副本，不入库、不参与 few-shot 与调参；证据页与演示只用 dev 样本。
 - 演示录屏（2026-12-17 录制，82 秒，文件不入仓库）：[Release 资产](https://github.com/Tomyang233/sqlmate/releases/download/demo-v1/demo.mp4)；
   两题演示提问 → 澄清 → SQL → 表格 → 图表，输入过程 4 倍速、结果展示原速，无凭据、无 test 样本。
 
@@ -128,16 +129,16 @@ uv run python scripts/preflight.py
 uv run python -m sqlmate.evaluation.cli
 
 # 4. dev 140：最终交付配置（业务口径 + 澄清 + 自修复），产物落 artifacts/runs/<run_id>/
-uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m2m3 \
+uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m2m3 \
     --business-semantics --clarify --repair
 
-# 5. 报告：单 run 指标 + 95% bootstrap 区间
+# 5. 报告：单 run 指标 + EX / 执行率 / 延迟的 95% bootstrap 区间
 uv run python scripts/report_run.py artifacts/runs/<run_id> --ci
 ```
 
-test 67 条已按 `v1.0-final` 跑过一次并封存，**不要重跑**；如需核对，命令与产物见
-[最终评测报告](docs/evaluations/final-report.md#复现)。所有对外数字以 `artifacts/runs/`
-的落盘产物为准，不手抄。
+test 67 条已按 `v1.0-final` 跑过一次并封存，**不要重跑**；核对时使用留存产物复算，见
+[最终评测报告](docs/evaluations/final-report.md#复算已有产物)。Git 忽略本地 `artifacts/runs/`，
+干净克隆需从原评测工作区或授权归档恢复对应 run。
 
 ## 演示数据与全量数据
 

@@ -84,7 +84,7 @@ def _force_first_generation(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M3 失败回放")
     parser.add_argument("--baseline", default=DEFAULT_BASELINE, help="A1.1 基线 run 目录")
-    parser.add_argument("--gold", default="data/eval/gold.json")
+    parser.add_argument("--gold", default="data/eval/dev.json")
     parser.add_argument("--max-repairs", type=int, default=2)
     parser.add_argument("--out", default=None, help="输出 JSON 路径（默认 artifacts/m3/replay_<ts>.json）")
     args = parser.parse_args(argv)

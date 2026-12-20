@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -328,3 +329,20 @@ def load_samples(path: str | Path) -> list[EvalSample]:
     if issues:
         raise DatasetError("样本校验失败：\n" + "\n".join(issues))
     return [parse_sample(item) for item in data]
+
+
+def content_sha256(path: str | Path) -> str:
+    """样本内容的规范化哈希：按 id 排序、固定字段顺序，与文件排版和条目顺序无关。
+
+    数据集把 test 拆出公开仓库后文件级 sha256 必然变化，此值用于证明
+    「dev 子集内容未变」，供跨版本配对比较显式声明。
+    """
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    ordered = sorted(raw, key=lambda item: str(item.get("id", "")))
+    payload = json.dumps(
+        ordered,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

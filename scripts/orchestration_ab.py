@@ -42,7 +42,7 @@ from sqlmate.web.session_graph import (
     run_question,
 )
 
-DEFAULT_GOLD = PROJECT_ROOT / "data" / "eval" / "gold.json"
+DEFAULT_GOLD = PROJECT_ROOT / "data" / "eval" / "dev.json"
 OUT_DIR = PROJECT_ROOT / "artifacts" / "ab"
 DEPENDENCIES = ("langgraph", "langgraph-checkpoint", "langgraph-checkpoint-postgres")
 

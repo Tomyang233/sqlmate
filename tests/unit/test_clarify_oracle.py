@@ -19,7 +19,7 @@ from sqlmate.evaluation.clarify.clarify_oracle import (
 )
 
 FROZEN_MAPPING_HASH = "920a59092734bb76c4a88adadadcfb4f640a2036f213d966f2a79e5b2889c0be"
-GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"
+GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "dev.json"
 
 # 阶段 4.0 分诊结论：A1.1 剩余失败中由 M2 承接的 11 条。
 TARGET_SET: dict[str, tuple[str, str]] = {

@@ -38,7 +38,7 @@ M1 的目标是在 M0 零技巧基线上提升基础 EX。协议于 2026-12-09 �
 |---|---|
 | 模型 | `DeepSeek-V4-Flash-0731-W8A8` |
 | temperature / seed / thinking | `0.0` / `42` / 关闭 |
-| 数据范围 | `data/eval/gold.json` 的 dev 140；sha256 固定为 `6873fa835e7557c60e8d276d8ab89fc901f0c1e16fe07cbca0d637b01c0fbb4a` |
+| 数据范围 | `data/eval/dev.json` 的 dev 140；拆分前 `gold.json` sha256 为 `6873fa835e7557c60e8d276d8ab89fc901f0c1e16fe07cbca0d637b01c0fbb4a`，dev 内容哈希 `9120db25aac4dfe9c1f4eb6c0937899cc22855ec81391d9d6e6e2d3ebbc714ed` |
 | 数据快照 | 与 M0 相同，manifest sha256 固定为 `e12b8595e29b03c96abf39a9dbabbdee09444637a8368b27ecada696f3d2ee25` |
 | 生成轮次 | 单轮；不澄清、不基于 SQL 错误修复重试 |
 | 身份注入 | 仅 `scope=customer` 注入当前用户，规则与 M0 相同 |

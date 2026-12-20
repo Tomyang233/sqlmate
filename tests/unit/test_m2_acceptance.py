@@ -88,7 +88,7 @@ def _fixtures() -> tuple[list[EvalSample], EvalSample, EvalSample, EvalSample]:
 
 
 def test_dev_gold_target_ids_match_frozen_manifest() -> None:
-    gold = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"
+    gold = Path(__file__).resolve().parents[2] / "data" / "eval" / "dev.json"
     dev = [sample for sample in load_samples(gold) if sample.split == "dev"]
     assert target_ids(dev) == FROZEN_DEV_TARGET_IDS
     assert len(FROZEN_DEV_TARGET_IDS) == 22

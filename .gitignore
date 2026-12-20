@@ -21,6 +21,9 @@ artifacts/
 # 原始数据不提交，靠 data/manifest.md 记录快照
 data/raw/*.csv
 
+# 封存的 test 集不入库：私有副本在仓库外，这里只做误提交兜底
+data/eval/test*.json
+
 # 城市列归一化后的派生数据，由 scripts/normalize_olist.py 生成
 data/derived/
 

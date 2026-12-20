@@ -18,14 +18,15 @@ M0 是后续所有优化（M1 口径与检索、M2 澄清、M3 自修复）的�
 | 生成轮次 | 单轮，`attempts=1` | `items.jsonl.attempts` |
 | 身份注入 | 仅 `scope=customer` 注入当前用户 | 逐题 `sample` |
 | 数据快照 | `data/manifest.md` 全量快照 | `database.manifest_sha256` |
-| 数据集 | `data/eval/gold.json` 中 `split=dev` 的 140 条 | `dataset.sha256` / `dataset.split` |
+| 数据集 | `data/eval/dev.json` 的 140 条（拆分前取自 `gold.json` 的 `split=dev`） | `dataset.sha256` / `dataset.content_sha256` / `dataset.split` |
 
 冻结哈希（2026-12-08）：
 
 - `system_prompt_hash`：`58f0a64e27f8a34b7ca70fa1b708c6e6c5d5195248651f1fc14f7962cb8bad72`
 - `schema_hash`：`0550cea35adfb556546951f21eddd24d9a512fcda93b6f7c0e2598de6fef5172`
 - `manifest_sha256`：`e12b8595e29b03c96abf39a9dbabbdee09444637a8368b27ecada696f3d2ee25`
-- `gold.json` sha256：`6873fa835e7557c60e8d276d8ab89fc901f0c1e16fe07cbca0d637b01c0fbb4a`
+- 拆分前 `gold.json` sha256：`6873fa835e7557c60e8d276d8ab89fc901f0c1e16fe07cbca0d637b01c0fbb4a`
+- 拆分后 dev 子集内容哈希：`9120db25aac4dfe9c1f4eb6c0937899cc22855ec81391d9d6e6e2d3ebbc714ed`
 
 任一哈希变化都说明基线配置漂移：必须另起一次运行并改阶段标签，不得覆盖已登记的
 M0 产物。允许网关/SDK 传输层瞬时重试（`max_retries`），不允许基于错误的 SQL 修复重试。
@@ -62,10 +63,10 @@ test 67 条不参与，few-shot 也不得引用。
 ## 运行与产物
 
 ```bash
-uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m0
+uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m0
 
 # 中断后续跑：跳过 items.jsonl 已完成的样本，summary 仍按全量记录重算
-uv run python -m sqlmate.evaluation.cli --file data/eval/gold.json --split dev --stage m0 \
+uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m0 \
   --run-dir artifacts/runs/<run_id> --resume
 ```
 

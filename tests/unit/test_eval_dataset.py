@@ -4,6 +4,7 @@ import pytest
 
 from sqlmate.evaluation.dataset.dataset import (
     DatasetError,
+    content_sha256,
     load_samples,
     parse_sample,
     validate_raw_samples,
@@ -12,7 +13,34 @@ from sqlmate.evaluation.results import EvalItem
 from sqlmate.evaluation.summary import summarize
 
 SMOKE_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "smoke.json"
-GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"
+GOLD_PATH = Path(__file__).resolve().parents[2] / "data" / "eval" / "dev.json"
+
+
+def test_public_dataset_excludes_sealed_test_samples():
+    """公开仓库只保留 dev；test 已移到仓库外，不能靠字段过滤兜底。"""
+    import json
+
+    raw = json.loads(GOLD_PATH.read_text(encoding="utf-8"))
+    assert raw and all(item.get("split") == "dev" for item in raw)
+
+
+def test_content_sha256_ignores_order_and_formatting(tmp_path):
+    import json
+
+    items = [
+        {"id": "b", "split": "dev", "question": "q2", "gold_sql": "select 2"},
+        {"id": "a", "split": "dev", "question": "q1", "gold_sql": "select 1"},
+    ]
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    first.write_text(json.dumps(items), encoding="utf-8")
+    second.write_text(json.dumps(list(reversed(items)), indent=4), encoding="utf-8")
+
+    assert content_sha256(first) == content_sha256(second)
+
+    changed = tmp_path / "changed.json"
+    changed.write_text(json.dumps([{**items[0], "question": "q3"}, items[1]]), encoding="utf-8")
+    assert content_sha256(changed) != content_sha256(first)
 
 CUSTOMER_UNIQUE_ID = "861eff4718e2c1e5e0f9a4f0b9a1c1e5"
 

@@ -107,8 +107,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="校验 gold SQL 可执行性与结果稳定性")
     parser.add_argument(
         "--file",
-        default=str(Path(__file__).resolve().parents[2] / "data" / "eval" / "gold.json"),
-        help="gold 样本 JSON 路径",
+        default=str(Path(__file__).resolve().parents[2] / "data" / "eval" / "dev.json"),
+        help="gold 样本 JSON 路径（公开仓库只有 dev 子集）",
     )
     args = parser.parse_args()
 
