@@ -1,6 +1,6 @@
 # 当前状态
 
-> 更新于 2026-12-19。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-20。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
@@ -21,16 +21,20 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 ## 下一步
 
 2026-12-19 已用留存产物复算 6 个 run 与 4 组 dev 配对比较，test 未重跑。README
-已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤（见下），剩余为公网复验与历史重写：
+已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤，并完成历史重写后的重新推送（见下），
+剩余仅证据页的公网复验：
 
-1. **公网交付**：本次检查 GitHub 录屏和 Cloudflare 证据页均遇到 DNS 解析失败，网页检索也无法打开。
-   待在可联网环境确认录屏可播放、画面无凭据及 test 样本，并抽查已发布证据页及其静态数据只含 dev。
+1. **公网交付**：2026-12-20 已能访问 GitHub，复验口径为仓库公开可读、Release 资产可下载、
+   画面无凭据与 test 样本；Cloudflare 证据页此前检查遇 DNS 解析失败，仍需换网络复验，
+   并抽查其静态数据只含 dev。
 2. **仓库公开边界（已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
    与仓库外私有 `test.json`（67 条，`/home/yyy/apps/sqlmate-private/`，含原始快照与历史 bundle 备份）；
    `.gitignore` 增加 `data/eval/test*.json` 兜底。已用 `git filter-repo` 从全部历史版本过滤 test 条目
-   并统一改名为 `dev.json`（22 个提交、作者与日期均保留；全历史检索 test 题干 0/67 命中）。
+   并统一改名为 `dev.json`（23 个提交、作者与日期均保留；全历史检索 test 题干 0/67 命中）。
    hash 映射：`36550ca→3579167`、`4d5a17f→a79ea99`、`005142d→96d4e81`、`55889a5→22dd2fd`。
-   **待办**：推送到新远程后核对 GitHub 页面无 test、无凭据。
+   已推送到 `https://github.com/Tomyang233/sqlmate`（tag `v1.0-final` → `3579167`），
+   旧仓库改名 `sqlmate-legacy` 并转私有（匿名访问 404）；推送后用镜像克隆复核：全历史无 test 条目，
+   根目录只有 `.env.example`，`data/eval/` 仅 dev / smoke 与客户池文件。
 3. **复算产物与区间（已完成）**：`report_run.py --ci` 现覆盖 EX、执行率与延迟（均值 / P50 / P95）
    的 95% bootstrap，并从 `items.jsonl` 与 `summary.json` 互校；`compare_runs.py` 新增
    `--dataset-content-sha256`，用于数据集重打包后的跨版本配对，报告头会写明迁移声明。
