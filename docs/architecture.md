@@ -144,7 +144,7 @@ sqlmate_frontend/Dockerfile 前端镜像（Node 20 构建 + nginx 静态站与 /
 deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
                            生产：HTTPS 反代，SSE 关闭代理缓冲、读写超时 300s
 .github/workflows/ci.yml   pytest + pyright（前端仓另有自己的 workflow）
-.github/workflows/deploy.yml  仅 CI 通过后发布 GHCR 镜像并 SSH 部署，保留上一版 tag
+.github/workflows/deploy.yml  手动触发发布 GHCR 镜像并 SSH 部署，保留上一版 tag
 ```
 
 前端独立为同级目录 `sqlmate_frontend/`（React + TS + Vite + ECharts），

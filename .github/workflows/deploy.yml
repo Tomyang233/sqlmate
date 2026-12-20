@@ -1,11 +1,8 @@
 name: CD
 
-# 仅在 CI 于 main 成功之后发布：CI 不过就不构建、不部署
+# 手动发布：Actions → CD → Run workflow 触发；推送到 main 不再自动构建部署
 on:
-  workflow_run:
-    workflows: ['CI']
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,12 +15,11 @@ concurrency:
 jobs:
   publish:
     name: build & push api image
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.sha }}
 
       # GHCR 要求镜像路径全小写，GitHub 用户名可能含大写
       - name: Normalize image repository
@@ -44,14 +40,14 @@ jobs:
           file: Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ steps.image-repository.outputs.name }}/api:sha-${{ github.event.workflow_run.head_sha }}
+            ghcr.io/${{ steps.image-repository.outputs.name }}/api:sha-${{ github.sha }}
             ghcr.io/${{ steps.image-repository.outputs.name }}/api:latest
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
   publish-frontend:
     name: build & push web image
-    if: github.event.workflow_run.conclusion == 'success' && vars.FRONTEND_REPOSITORY != ''
+    if: vars.FRONTEND_REPOSITORY != ''
     runs-on: ubuntu-latest
     steps:
       # 前端在独立仓：用 vars.FRONTEND_REPOSITORY 指定，缺省时这一步整体跳过
@@ -79,7 +75,7 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ steps.image-repository.outputs.name }}/web:sha-${{ github.event.workflow_run.head_sha }}
+            ghcr.io/${{ steps.image-repository.outputs.name }}/web:sha-${{ github.sha }}
             ghcr.io/${{ steps.image-repository.outputs.name }}/web:latest
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
@@ -87,7 +83,6 @@ jobs:
   deploy:
     name: deploy over ssh
     needs: [publish]
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -117,7 +112,7 @@ jobs:
             set -euo pipefail
             cd "${{ secrets.DEPLOY_PATH }}"
 
-            SHA="${{ github.event.workflow_run.head_sha }}"
+            SHA="${{ github.sha }}"
             API_IMAGE="ghcr.io/${{ steps.image-repository.outputs.name }}/api:sha-${SHA}"
             WEB_IMAGE="ghcr.io/${{ steps.image-repository.outputs.name }}/web:sha-${SHA}"
 

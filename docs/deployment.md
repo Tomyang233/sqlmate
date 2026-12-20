@@ -204,8 +204,10 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://olist:***@127.
   `vars.FRONTEND_REPOSITORY` checkout 前端仓，跑 `npm ci` + `tsc --noEmit` + `vite build`。
   前后端仓无论公开或私有，统一在后端仓 Secrets 配置 `FRONTEND_REPO_TOKEN`
   （fine-grained PAT，只给前端仓 `contents: read`，设置覆盖面试窗口的有效期）。
-- `.github/workflows/deploy.yml`：仅在 CI 于 `main` 成功后触发，构建 `api` / `web` 镜像推 GHCR；
-  SSH 配置齐全时才在服务器上 `docker compose pull && up -d`。
+- `.github/workflows/deploy.yml`：**手动触发**（Actions → CD → Run workflow），推送到 `main` 不再自动发布；
+  手动运行后构建 `api` / `web` 镜像推 GHCR，SSH 配置齐全时才在服务器上 `docker compose pull && up -d`。
+  改为手动触发的原因：`GITHUB_TOKEN` 默认只读导致 GHCR 推送 `write_package` 被拒，每次 push 都留失败记录；
+  需要恢复自动发布时，把仓库 Workflow permissions 设为 Read and write 并改回 `workflow_run` 触发。
 - 可选 SSH 部署配置（仓库 Settings → Secrets）：`SSH_HOST`、`SSH_USER`、`SSH_KEY`、`DEPLOY_PATH`，
   另需 `vars.PUBLIC_HOST` 做发布后健康自检。任一 SSH 配置缺失时只记录 warning 并跳过部署步骤，
   不影响 CI 与镜像发布。2026-12-17 CI `50052191325` 与 CD `50052505184` 已实跑通过，
