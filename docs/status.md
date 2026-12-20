@@ -4,8 +4,8 @@
 
 ## 当前事项
 
-阶段 8.1 · 交付验收（材料已生成，G8 待核验）。冻结版本 tag `v1.0-final` / commit `36550ca`
-（相对 `4d5a17f` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
+阶段 8.1 · 交付验收（材料已生成，G8 待核验）。冻结版本 tag `v1.0-final` / commit `3579167`
+（历史重写前为 `36550ca`；相对 `a79ea99` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
 只跑一次：EX 57/67 = 85.07%（95% bootstrap 76.12%–92.54%），执行率 98.51%，
 `llm_error` 0、`gold_error` 0，未续跑、未重跑。分层：clear 40/44、ambiguous 13/15、edge 4/8；
 首轮 EX 76.12% → 终态 85.07%（追问 6 条，修复触发 3 / 恢复 2 / 退化 0）。产物
@@ -25,11 +25,12 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 
 1. **公网交付**：本次检查 GitHub 录屏和 Cloudflare 证据页均遇到 DNS 解析失败，网页检索也无法打开。
    待在可联网环境确认录屏可播放、画面无凭据及 test 样本，并抽查已发布证据页及其静态数据只含 dev。
-2. **仓库公开边界（本地已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
+2. **仓库公开边界（已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
    与仓库外私有 `test.json`（67 条，`/home/yyy/apps/sqlmate-private/`，含原始快照与历史 bundle 备份）；
-   `.gitignore` 增加 `data/eval/test*.json` 兜底。**待办**：用 `git filter-repo` 从历史各版本中
-   过滤掉 test 条目（保留全部提交消息、作者与时间，仅 hash 变化），再推送到新远程；
-   `docs/` 中 `v1.0-final` / `36550ca` 的引用需同步为"历史重写前 hash"。
+   `.gitignore` 增加 `data/eval/test*.json` 兜底。已用 `git filter-repo` 从全部历史版本过滤 test 条目
+   并统一改名为 `dev.json`（22 个提交、作者与日期均保留；全历史检索 test 题干 0/67 命中）。
+   hash 映射：`36550ca→3579167`、`4d5a17f→a79ea99`、`005142d→96d4e81`、`55889a5→22dd2fd`。
+   **待办**：推送到新远程后核对 GitHub 页面无 test、无凭据。
 3. **复算产物与区间（已完成）**：`report_run.py --ci` 现覆盖 EX、执行率与延迟（均值 / P50 / P95）
    的 95% bootstrap，并从 `items.jsonl` 与 `summary.json` 互校；`compare_runs.py` 新增
    `--dataset-content-sha256`，用于数据集重打包后的跨版本配对，报告头会写明迁移声明。

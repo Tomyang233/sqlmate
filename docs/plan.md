@@ -280,7 +280,8 @@ bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点�
 - [x] 冻结待测版本：记录 tag / commit、模型名、`seed=42`、`temperature=0`、thinking 关闭、
   system prompt 与 `business_semantics` 的 hash、数据集 sha256、数据库快照 manifest 与代码 hash；
   冻结后不再改 prompt、口径、检测 / 修复阈值与计分代码，改动任一即视为新实验，不得用 test 验证
-  （2026-12-18：tag `v1.0-final` / commit `36550ca`，相对 `4d5a17f` 仅文档改动；冻结项写入 tag 注释
+  （2026-12-18：tag `v1.0-final` / commit `3579167`（历史重写前 `36550ca`），相对 `a79ea99`
+  （重写前 `4d5a17f`）仅文档改动；冻结项写入 tag 注释
   与 `run.json`，`pytest` 全绿、`preflight.py` 0 fail）
 - [x] **test 只跑最终版一次**：显式传 `--split test`，`run.json` 落盘上述冻结项，`items.jsonl` 逐题写入；
   跑完即封存，不再用 test 做任何选择或调参；仅基础设施类 `llm_error` 允许同一 run_id `--resume` 补齐，

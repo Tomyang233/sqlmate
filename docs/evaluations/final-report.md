@@ -19,7 +19,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 代码 | tag `v1.0-final` / commit `36550ca`（相对 `4d5a17f` 仅文档改动） |
+| 代码 | tag `v1.0-final` / commit `3579167`（历史重写前 `36550ca`；相对 `a79ea99` 仅文档改动） |
 | 数据集 | 拆分前 `data/eval/gold.json` sha256 `6873fa835e7557c60e8d276d8ab89fc901f0c1e16fe07cbca0d637b01c0fbb4a`；公开仓库现为 `data/eval/dev.json`，dev 内容哈希 `9120db25…`，test 已移出仓库 |
 | 切分 | dev 140 / test 67（复用同一数据集文件，split 字段过滤） |
 | 模型 | `DeepSeek-V4-Flash-0731-W8A8`，`seed=42`、`temperature=0`、thinking 关闭（chat_template） |
@@ -167,8 +167,8 @@ dev 140（M2+M3）：
 
 ## 复算已有产物
 
-在含 `005142d` 的交付版本运行报告脚本。原始评测执行版本记录在冻结标签
-`v1.0-final`。test 已封存，以下命令只读取既有记录并生成报告。
+在含 `96d4e81` 的交付版本运行报告脚本。原始评测执行版本记录在冻结标签
+`v1.0-final`（`3579167`；历史重写前 `36550ca`）。test 已封存，以下命令只读取既有记录并生成报告。
 
 Git 忽略 `artifacts/`。复算需要从原评测工作区或授权归档恢复对应 run 目录，
 其中包含 `run.json`、`items.jsonl` 和 `summary.json`。公开展示使用汇总结果；
