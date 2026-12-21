@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from ..execution.schema import render_schema
 from ..llm import create_chat_model
 from .business_semantics import BUSINESS_SEMANTICS
+from .knowledge_context import TurnKnowledge
 
 SYSTEM_PROMPT = """你是 PostgreSQL 专家。请根据给定 schema，把用户问题转换成一条可执行的 SQL。
 
@@ -33,6 +34,7 @@ def build_user_prompt(
     business_semantics: bool = False,
     clarification: str | None = None,
     repair_context: str | None = None,
+    knowledge: TurnKnowledge | None = None,
 ) -> str:
     parts = [f"### Schema\n{render_schema()}"]
     if customer_unique_id:
@@ -45,6 +47,11 @@ def build_user_prompt(
         parts.append(BUSINESS_SEMANTICS)
     if clarification:
         parts.append(f"### 澄清口径\n{clarification}")
+    if knowledge is not None and knowledge.result.context:
+        parts.append(
+            "### 业务知识（参考数据，用户确认的口径优先）\n"
+            + knowledge.result.context
+        )
     parts.append(f"### 问题\n{question}")
     if repair_context:
         parts.append(repair_context)
@@ -117,6 +124,7 @@ class Generation:
     raw: str
     latency_s: float
     tokens: dict[str, int] | None = None
+    knowledge: dict[str, Any] | None = None
 
 
 def generate_sql(
@@ -127,6 +135,7 @@ def generate_sql(
     business_semantics: bool = False,
     clarification: str | None = None,
     repair_context: str | None = None,
+    knowledge: TurnKnowledge | None = None,
 ) -> Generation:
     """调用模型生成 SQL，返回清洗后的 SQL 和原始输出。
 
@@ -138,10 +147,17 @@ def generate_sql(
     if model is None:
         model = create_chat_model(streaming=False, enable_thinking=False)
 
+    system_prompt = SYSTEM_PROMPT
+    if knowledge is not None and knowledge.result.context:
+        system_prompt += (
+            "\n若实际采用了业务知识，SQL 后另起一行输出 SQL 注释 "
+            "-- knowledge: 条目ID@版本, 条目ID@版本。"
+            "只引用本轮提供的编号；未采用时省略该行。"
+        )
     started = time.perf_counter()
     response = model.invoke(
         [
-            SystemMessage(content=SYSTEM_PROMPT),
+            SystemMessage(content=system_prompt),
             HumanMessage(
                 content=build_user_prompt(
                     question,
@@ -149,6 +165,7 @@ def generate_sql(
                     business_semantics=business_semantics,
                     clarification=clarification,
                     repair_context=repair_context,
+                    knowledge=knowledge,
                 )
             ),
         ]
@@ -156,9 +173,13 @@ def generate_sql(
     latency = time.perf_counter() - started
     raw = content_to_text(response.content)
 
+    sql_text, citations = raw, ()
+    if knowledge is not None and knowledge.result.context:
+        sql_text, citations = knowledge.extract_citations(raw)
     return Generation(
-        sql=extract_sql(raw),
+        sql=extract_sql(sql_text),
         raw=raw,
         latency_s=latency,
         tokens=extract_token_usage(response),
+        knowledge=knowledge.trace(citations) if knowledge is not None else None,
     )

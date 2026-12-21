@@ -21,7 +21,7 @@ from typing import Any
 from sqlmate.agent.clarify.loop import MAX_TURNS
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from sqlmate.execution.snapshot import SnapshotProbeError, probe_snapshot
-from ..settings import get_settings
+from ..settings import get_settings, load_env_files
 from .dataset.dataset import SPLITS
 from .runner import TokenBudgetExceeded, evaluate_file
 from .summary import summarize
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stage",
         default="diag",
-        help="实验阶段标签，写入 run.json；diag=诊断/冒烟（默认），阶段基线显式传 m0/m1/m2/m3",
+        help="实验阶段标签，写入 run.json；diag=诊断/冒烟（默认），阶段基线显式传 m0/m1/m2/m3，启用 RAG 传 v2-rag",
     )
     parser.add_argument("--no-save", action="store_true", help="不落盘运行产物")
     parser.add_argument("--run-dir", default=None, help="指定产物目录")
@@ -98,6 +98,13 @@ def main(argv: list[str] | None = None) -> int:
         help="运行级 token 成本上限；累计超限时记录当前题后中止并返回码 2（默认不限制）",
     )
     parser.add_argument("--json", action="store_true", help="只输出 JSON 汇总")
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        action="append",
+        metavar="PATH",
+        help="可信本地运行器的配置文件，可重复；后指定的文件覆盖先前的，内容不回显",
+    )
     args = parser.parse_args(argv)
 
     if args.resume and not args.run_dir:
@@ -110,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-repairs 必须 >= 1")
     if args.max_total_tokens is not None and args.max_total_tokens < 1:
         parser.error("--max-total-tokens 必须 >= 1")
+
+    if args.env_file:
+        missing = [str(path) for path in args.env_file if not path.is_file()]
+        if missing:
+            parser.error(f"配置文件不存在：{', '.join(missing)}")
+        load_env_files(args.env_file)
 
     settings = get_settings()
     save = settings.save_artifacts and not args.no_save

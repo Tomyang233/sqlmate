@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "snapshot_version": "2026-12-20.1",
+  "entries": [
+    {
+      "id": "metric.customer-count",
+      "version": 1,
+      "type": "metric",
+      "applies_when": "统计独立客户数",
+      "body": "以 customer_unique_id 为客户粒度，在问题指定的范围内去重计数。customer_id 对应订单侧客户记录。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "数据质量问题与处理",
+        "anchor": "**customer_id 按订单生成**",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "metric.merchandise-amount",
+      "version": 1,
+      "type": "metric",
+      "applies_when": "问题明确统计商品金额",
+      "body": "按订单明细粒度累计 order_items.price。若需按订单筛选或分组，使用 order_id 关联订单，再按问题定义的范围汇总。",
+      "source": {
+        "path": "sqlmate/execution/schema.py",
+        "section": "rendered schema / 金额相关",
+        "anchor": "order_items.price 是商品单价",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "metric.freight-amount",
+      "version": 1,
+      "type": "metric",
+      "applies_when": "问题明确统计运费",
+      "body": "按订单明细粒度累计 order_items.freight_value。若需每单运费，先按 order_id 汇总，再计算订单级指标。",
+      "source": {
+        "path": "sqlmate/execution/schema.py",
+        "section": "rendered schema / 金额相关",
+        "anchor": "order_items.freight_value 是运费",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "metric.payment-amount",
+      "version": 1,
+      "type": "metric",
+      "applies_when": "问题明确统计支付金额",
+      "body": "按支付记录粒度累计 order_payments.payment_value。一个订单可有多笔支付，订单级支付金额先按 order_id 汇总。",
+      "source": {
+        "path": "sqlmate/execution/schema.py",
+        "section": "rendered schema / 金额相关",
+        "anchor": "order_payments.payment_value 是支付金额",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "relation.order-customer",
+      "version": 1,
+      "type": "relation",
+      "applies_when": "需要把订单归到客户记录",
+      "body": "orders.customer_id 关联 customers.customer_id，客户表连接键为主键。统计跨订单客户时再使用 customer_unique_id。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "关联关系",
+        "anchor": "orders.customer_id           -> customers.customer_id",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "relation.order-items",
+      "version": 1,
+      "type": "relation",
+      "applies_when": "需要获取订单的商品明细",
+      "body": "orders.order_id 关联 order_items.order_id，是一对多关系。订单级统计应先把明细归并到订单粒度。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "关联关系",
+        "anchor": "order_items.order_id         -> orders.order_id",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "relation.order-payments",
+      "version": 1,
+      "type": "relation",
+      "applies_when": "需要获取订单的支付记录",
+      "body": "orders.order_id 关联 order_payments.order_id，是一对多关系。订单级与支付级指标分别按对应粒度统计。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "关联关系",
+        "anchor": "order_payments.order_id      -> orders.order_id",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "relation.order-reviews",
+      "version": 1,
+      "type": "relation",
+      "applies_when": "需要关联评价与订单",
+      "body": "order_reviews.order_id 关联 orders.order_id。同一订单可以匹配多条评价，订单级统计需保留订单粒度。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "关联关系",
+        "anchor": "order_reviews.order_id       -> orders.order_id",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "pitfall.geolocation-fanout",
+      "version": 1,
+      "type": "pitfall",
+      "applies_when": "用邮编前缀为客户或商家关联地理信息",
+      "body": "地理表同一邮编前缀有多行，直接连接会放大结果。先按邮编聚合，再按邮编连接。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "数据质量问题与处理",
+        "anchor": "**geolocation 一邮编多行**",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "pitfall.missing-category-translation",
+      "version": 1,
+      "type": "pitfall",
+      "applies_when": "添加品类译名且需保留基础记录",
+      "body": "翻译表存在缺项。用原品类键做左连接以保留商品，根据问题处理缺失译名。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "数据质量问题与处理",
+        "anchor": "**品类翻译缺失**",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    },
+    {
+      "id": "pitfall.review-id-key",
+      "version": 1,
+      "type": "pitfall",
+      "applies_when": "按评价记录识别或去重",
+      "body": "review_id 可对应多个订单，评价记录的键是 review_id 与 order_id 的组合。",
+      "source": {
+        "path": "docs/data.md",
+        "section": "数据质量问题与处理",
+        "anchor": "**review_id 不唯一**",
+        "commit": "357916738957bf9f7f1409352ebb5414284c3b1f"
+      }
+    }
+  ]
+}

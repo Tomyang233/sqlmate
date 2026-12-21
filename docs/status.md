@@ -1,69 +1,44 @@
 # 当前状态
 
-> 更新于 2026-12-20。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-21。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
-阶段 8.1 · 交付验收（G8 已达成，2026-12-20）。冻结版本 tag `v1.0-final` / commit `3579167`
-（历史重写前为 `36550ca`；相对 `a79ea99` 仅文档改动，`sqlmate/`、`scripts/`、`data/` 零变更）；test 67 条于 2026-12-18
-只跑一次：EX 57/67 = 85.07%（95% bootstrap 76.12%–92.54%），执行率 98.51%，
-`llm_error` 0、`gold_error` 0，未续跑、未重跑。分层：clear 40/44、ambiguous 13/15、edge 4/8；
-首轮 EX 76.12% → 终态 85.07%（追问 6 条，修复触发 3 / 恢复 2 / 退化 0）。产物
-`artifacts/runs/20261218T212241_m6_test67_deepseek-v4-flash-0731-w8a8_6873fa/`，
-报告见 [最终评测报告](evaluations/final-report.md)（ablation 只列A0 基线与实际运行的四个对照组，A2 / A3 标「未做」）。
+阶段 8.1 · v1 已归档，交付与最终评测见 [阶段 8 历史](history/stage_8.md)。
+当前事项为 v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2-rag-pair-rerun/`，通过引用与 token 两项门，EX 净减 3 题。新配对在 `artifacts/runs/v2-rag-threshold/`，两臂各 140 题且 0 条 `llm_error`。已核对冻结探针、配对计划及逐题记录，只调整 `min_similarity`，top-k 仍为 4，prompt、模型与知识快照一致。
 
-阶段 0–7 已收口，G1–G7 全部达成（演示录屏 2026-12-17 完成，文件不入仓库）；
-阶段 7 的执行记录见 [阶段 7 历史](history/stage_7.md)。test 已按冻结版本跑过并封存，
-不再用于任何选择或调参。dev 140 对照仍在：A0 76.43%、A1 85.00%、M2 v2 91.43%、
-M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`--ci` 给单 run 区间）与
-`scripts/compare_runs.py`（逐题配对、噪声带、bootstrap `seed=42`）生成，不手抄数字。
+- **独立探针**：0.50 召回 5/5、拒收 4/5。**0.55** 是冻结网格中首个合格的更严格阈值，召回与拒收均为 5/5。六道退化题未参与阈值选择。
+- **dev 140**：五项门全部通过。终态 EX 从 125/140（89.29%）升至 132/140（94.29%），错转对 7 题、对转错 0 题，配对 95% CI 为 +1.43 至 +8.57 pp。首轮口径类错误 18 → 13。68 条生成引用及 12 个带来源的澄清选项无引用或轨迹问题。总 token +4.02%（上限 20%），单题墙钟 P95 50.227s → 48.204s（−4.03%，上限 +25%）。命中 108、未命中 32、故障回退 0。
+- **原始 RAG 转对题**：保留 1/3。新配对中 `ambiguous_006` 仍错转对，`ambiguous_014`、`clear_106` 两臂均错。
+- **测试验证**：本机 `uv run pytest` 除 28 个条件跳过用例外均通过。 默认阈值固化后，本环境回归 773 项通过、28 项条件跳过、46 项 TestClient 用例因 socket 限制临时排除。真实 smoke 中业务库连接不可用且缺少模型凭据，未发起模型调用。
 
 ## 下一步
 
-2026-12-19 已用留存产物复算 6 个 run 与 4 组 dev 配对比较，test 未重跑。README
-已有录屏 Release 地址。2026-12-20 已处理 G8 的两处硬伤、完成历史重写后的重新推送，
-并按 G8 逐条复核交付物（结论：五条全部达成）：
-
-1. **公网交付（已完成）**：录屏资产 200（5,589,935 字节），画面无凭据与 test 样本；
-   证据页 `sqlmate-evidence.pages.dev` 可访问，`/evidence/index.json` 只有 4 个 dev run（n=140），
-   无 `test` 字样。快照生成于 2026-12-18 20:47，早于 test 运行，dev 数字此后未重跑。
-2. **仓库公开边界（已完成）**：`data/eval/gold.json` 已拆为公开 `data/eval/dev.json`（140 条）
-   与仓库外私有 `test.json`（67 条，`/home/yyy/apps/sqlmate-private/`，含原始快照与历史 bundle 备份）；
-   `.gitignore` 增加 `data/eval/test*.json` 兜底。已用 `git filter-repo` 从全部历史版本过滤 test 条目
-   并统一改名为 `dev.json`（23 个提交、作者与日期均保留；全历史检索 test 题干 0/67 命中）。
-   hash 映射：`36550ca→3579167`、`4d5a17f→a79ea99`、`005142d→96d4e81`、`55889a5→22dd2fd`。
-   已推送到 `https://github.com/Tomyang233/sqlmate`（tag `v1.0-final` → `3579167`），
-   旧仓库改名 `sqlmate-legacy` 并转私有（匿名访问 404）；推送后用镜像克隆复核：全历史无 test 条目，
-   根目录只有 `.env.example`，`data/eval/` 仅 dev / smoke 与客户池文件。
-3. **复算产物与区间（已完成）**：`report_run.py --ci` 现覆盖 EX、执行率与延迟（均值 / P50 / P95）
-   的 95% bootstrap，并从 `items.jsonl` 与 `summary.json` 互校；`compare_runs.py` 新增
-   `--dataset-content-sha256`，用于数据集重打包后的跨版本配对，报告头会写明迁移声明。
-   对外入口已补齐：Release 资产 `artifacts-dev-v1`（386,008 字节，sha256 `77993c7d…b4eb`）含
-   5 个 dev run 的完整记录，README 与
-   [最终评测报告](evaluations/final-report.md#复算已有产物) 给出下载、解压与复算命令；
-   解压后跑 `report_run.py --ci` 已实测复现 A0 的 EX 76.43%、执行率 97.86%、延迟 11.70s/62.12s。
-   test 逐题记录仍只在授权环境，不随包分发。
+启用 RAG 时默认阈值为 0.55。历史配对按冻结计划复现，在线 RAG 仍显式开启。结果已归档至 [v2.1 历史](history/v2_1.md)，可按 [v2 计划](v2-plan.md) 进入 v2.2。当前复验结果适用于冻结的模型、知识快照与 dev 140，test 保持封存。
 
 阶段 7 的验收记录见历史。真实部署卷的两张指标表写入仍待验证。若启用公网指标看板或错误上报，
 对应配置为 `WEB_METRICS_TOKEN`、后端 `SENTRY_DSN` 和前端 `VITE_SENTRY_DSN`。
 面试前按 [部署说明](deployment.md) 5.1 启动 Compose 与临时隧道，现有数据卷可复用。
 
 环境：本地数据卷口令已同步（`olist_ro`，2026-12-18），smoke 10/10 EX；
-公网证据页已于阶段 7 实测可访问，本次待复验；前端开发与构建需 Node 20+。
+公网证据页的交付复核记录见 [阶段 8 历史](history/stage_8.md)；前端开发与构建需 Node 20+。
 
 ## 已知问题
 
 - test 已按冻结版本跑过一次并封存：不再用 test 校验改动、调参或选 few-shot 示例；
   之后若改 prompt / 口径 / 检测修复阈值或计分代码，一律视为新实验，且没有第二次 test。
-- test 67 失败 10 条以语义为主（wrong_join_path 3、wrong_time_basis 2、
-  wrong_aggregation_grain 2、wrong_filter 1、ambiguous_intent 1），执行错误 1 条
-  （1 条 edge 样本期望 `syntax_error`、实得 `execution_error`）；检测触发 11 条分歧中
-  6 条追问（oracle 判 matched）、5 条因槽位与 gold 标注不一致降级回退。
 - 检测 v2 仍有两处边界：ambiguous_013 的两种时间解释在该客户数据上结果相等，
   按「无分歧不追问」保持不检测；ambiguous_025 被检测为 `amount_basis`，
   但数据集标注为 `sales_amount`，评测 oracle 会判 wrong_slot 并回退。
 - 评测运行偶发网关限流：dev140 与组合 run 各有 9 / 5 条 `llm_error`，
   已按「剔除失败记录后 `--resume`」复跑；test 本次 `llm_error` 为 0，未触发续跑。
+- v2.1.5 RAG 六个退化题已定位：6 题共注入 21 条知识，约 17 条与题目无关
+  （阈值 0.5 偏松、`top_k=4` 固定配额，`clear_099`/`ambiguous_011`/`ambiguous_013` 四条约全无关）。
+  `clear_030`/`ambiguous_008`/`edge_005` 把参考条目当成过滤、客户范围与行数约束
+  （出现 `WHERE ... IS NULL`、`<用户ID>` 占位符、`LIMIT 100`）；`ambiguous_011`/`ambiguous_013`
+  的时间窗口被噪声带偏（改用数据最大时间或自然月替代 30 天窗口），其中 `ambiguous_011`
+  v1 首轮也错、靠澄清纠正，RAG 在澄清后再次回到错误口径；`clear_099` 是 `DATE_TRUNC`
+  返回 timestamp、与 gold 的 date 判不等，语义等价但不给分。
 - 成本守卫生效：`--max-total-tokens` 在记录当前题后中止并返回码 2，
   `scripts/calibrate_detection.py` 同名参数超限时保留已处理样本。
 - 检测比较器归属仍待整理；低优先的归因负向用例和部分歧义标签精化按需处理。
@@ -109,10 +84,12 @@ M3 87.86%、M2+M3 90.71%；报告统一用 `scripts/report_run.py`（单 run，`
 
 ## 历史与协议入口
 
+- v2 历史：[v2.1 RAG](history/v2_1.md)
+
 - 历史：[阶段 0](history/stage_0.md) · [阶段 1](history/stage_1.md) ·
   [阶段 2](history/stage_2.md) · [阶段 3](history/stage_3.md) ·
   [阶段 4](history/stage_4.md) · [阶段 5](history/stage_5.md) ·
-  [阶段 6](history/stage_6.md) · [阶段 7](history/stage_7.md)
+  [阶段 6](history/stage_6.md) · [阶段 7](history/stage_7.md) · [阶段 8](history/stage_8.md)
 - 规则与命令：[评测协议](evaluation.md) · [数据与数据库](data.md)
 - 架构：[总览](architecture.md) · [Agent 流程](architecture/agent-flow.md) ·
   [契约与运行约束](architecture/contracts.md)

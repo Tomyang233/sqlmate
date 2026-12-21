@@ -22,6 +22,7 @@ def build_attempt(
     error_message: str | None = None,
     tokens: dict[str, int] | None = None,
     attribution: Attribution | None = None,
+    knowledge: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     executed = pred is not None and pred.ok
     result_digest = ""
@@ -34,6 +35,7 @@ def build_attempt(
 
     return {
         "attempt": attempt_no,
+        **({"knowledge": knowledge} if knowledge is not None else {}),
         "sql": sql,
         "raw_output": raw_output[:MAX_RAW_CHARS],
         "raw_truncated": len(raw_output) > MAX_RAW_CHARS,

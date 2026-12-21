@@ -39,6 +39,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from sqlmate.agent.clarify.detect import DetectionResult
+from sqlmate.agent.clarify.knowledge import ground_options
+from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.clarify.loop import (
     TERM_DEGRADED,
     AnswerCallback,
@@ -687,6 +689,7 @@ def _run_events(
             on_phase=on_phase,
             statement_timeout_ms=settings.web_sandbox_timeout_ms,
             max_rows=settings.web_sandbox_max_rows,
+            **({"knowledge_lookup": KnowledgeLookup(settings)} if settings.knowledge_enabled else {}),
         )
 
     box = yield from _stream_phases(session.session_id, worker)
@@ -840,7 +843,9 @@ def _pending_for(result: ClarifyResult) -> PendingClarification | None:
         or result.terminated_reason != TERM_DEGRADED
     ):
         return None
-    return PendingClarification.from_question(build_question(detection.slot), detection)
+    knowledge = result.turns[0].knowledge if result.turns else None
+    question = ground_options(build_question(detection.slot), knowledge)
+    return PendingClarification.from_question(question, detection)
 
 
 def _error_events(session_id: str | None, code: str, message: str) -> Iterator[str]:

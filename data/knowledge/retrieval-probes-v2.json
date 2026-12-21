@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "thresholds": [0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85],
+  "probes": [
+    {"id":"recall-customer","question":"不同订单里出现的同一位顾客，计算顾客总人数时如何去重？","expect":"metric.customer-count"},
+    {"id":"recall-payment","question":"一张订单有多次付款，如何统计实际支付总额？","expect":"metric.payment-amount"},
+    {"id":"recall-geography","question":"给顾客补充地理信息时，邮政编码前缀会造成重复吗？","expect":"pitfall.geolocation-fanout"},
+    {"id":"recall-freight","question":"把物流费用按订单归总，运费应累加哪个字段？","expect":"metric.freight-amount"},
+    {"id":"recall-customer-join","question":"从订单查客户记录，哪个字段可连接到客户表的主键？","expect":"relation.order-customer"},
+    {"id":"reject-astronomy","question":"解释月食是怎么形成的。","expect":null},
+    {"id":"reject-stock","question":"查询每个仓库当前可用库存与安全库存差额。","expect":null},
+    {"id":"reject-coupon","question":"各优惠券编码的核销率是多少？","expect":null},
+    {"id":"reject-confirmed-window","question":"最近一期卖家名单采用哪个时间范围？","confirmed":"按已给定的起止日期统计，采用左闭右开区间。","expect":null},
+    {"id":"reject-confirmed-calendar","question":"给出成交趋势的时间边界。","confirmed":"按本自然季度的边界计算，起点包含、终点排除。","expect":null}
+  ]
+}

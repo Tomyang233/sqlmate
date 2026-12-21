@@ -21,6 +21,7 @@ from langgraph.types import interrupt
 
 from sqlmate.agent.clarify.loop import MAX_TURNS, continue_after_choice, run_first_turn
 from sqlmate.agent.state import AgentPhase, AgentState
+from sqlmate.agent.knowledge_context import KnowledgeLookup
 
 from .state import GraphState, decode_first, encode_first, encode_result
 
@@ -52,6 +53,8 @@ def _emit_phase(phase: AgentPhase) -> None:
 
 def build_graph(
     checkpointer: BaseCheckpointSaver[Any] | None = None,
+    *,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     """编译在线会话图；``checkpointer`` 为 None 时不具备跨请求恢复能力。"""
 
@@ -66,6 +69,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
+            **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
             state=agent_state,
         )
         return {
@@ -92,6 +96,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
+            **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
             on_phase=_emit_phase,
         )
         # 两段轨迹拼回完整状态历史：首轮段 + 续跑段（去掉重复 INIT）+ FINISHED

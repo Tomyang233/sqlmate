@@ -42,6 +42,8 @@ npm run dev -- --port 5173
 
 1. `data/raw/` 是只读快照，不修改、不覆盖、不提交 CSV。
 2. `.env` 已设为 `400 + chattr +i`：不读取内容到对话、不打印、不提交。
+   测试入口不读 `.env`：`tests/conftest.py` 置 `SQLMATE_SKIP_DOTENV=1`，单测只用默认值，
+   集成测试只认显式注入的 `SQLMATE_DSN` / `SESSION_DSN` / `SQLMATE_KNOWLEDGE_TEST_DSN`。
 3. 所有 SQL（包括 gold）必须经过 `sqlmate.execution.sandbox.execute_sql`，
    不允许绕过沙箱直接连库执行。
 4. 评测必须使用 `sqlmate.evaluation.adjudication.compare.compare_result_sets`，

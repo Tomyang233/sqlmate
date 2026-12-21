@@ -48,6 +48,15 @@ class ClarificationOption:
     id: str
     label: str
     interpretation: str
+    sources: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        value: dict[str, Any] = {
+            "id": self.id, "label": self.label, "interpretation": self.interpretation,
+        }
+        if self.sources:
+            value["sources"] = list(self.sources)
+        return value
 
 
 @dataclass(frozen=True)

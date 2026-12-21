@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from ..agent.generate import Generation, generate_sql
+from ..agent.knowledge_context import KnowledgeLookup, TurnKnowledge
 from sqlmate.agent.repair.protocol import MAX_REPAIRS, repair_sql
 from sqlmate.agent.repair.loop import run_repair
 from ..agent.turn import run_turn
@@ -131,22 +133,30 @@ def _run_repair_loop(
     error_message: str | None,
     max_repairs: int,
     start_attempt_no: int = 2,
+    knowledge: TurnKnowledge | None = None,
+    knowledge_already_recorded: bool = False,
 ) -> RepairOutcome:
     """评测适配：运行内核完成选答后，再计算 EX 与归因。"""
+    reused = replace(knowledge, reused=True) if knowledge is not None else None
     result = run_repair(
         sample.question, model, customer_unique_id,
         business_semantics=business_semantics,
         failed_sql=failed_sql, error_code=error_code, error_message=error_message,
         max_repairs=max_repairs, start_attempt_no=start_attempt_no,
-        generate=repair_sql,
+        generate=partial(repair_sql, knowledge=reused) if reused is not None else repair_sql,
         execute=lambda sql: _cached_execute(gold_cache, sql),
     )
     attempts: list[dict[str, Any]] = []
     selected_ex = False
     selected_compare_reason = None
     selected_attribution = None
-    for turn in result.attempts:
+    for position, turn in enumerate(result.attempts):
         generation, pred = turn.generation, turn.execution
+        trace = None
+        if knowledge is not None:
+            lookup = reused if knowledge_already_recorded or position > 0 else knowledge
+            citations = tuple((generation.knowledge or {}).get("citations", ())) if generation else ()
+            trace = lookup.trace(citations)
         ex = False
         comparison_reason = None
         attribution = None
@@ -172,6 +182,7 @@ def _run_repair_loop(
             pred, ex, generation.latency_s if generation else 0.0,
             error_code=turn.error_code, error_message=turn.error_message,
             tokens=generation.tokens if generation else None, attribution=attribution,
+            knowledge=trace,
         ))
         if turn is result.selected:
             selected_ex = ex
@@ -243,6 +254,7 @@ def repair_after_clarify(
     customer_unique_id: str | None,
     business_semantics: bool,
     max_repairs: int = MAX_REPAIRS,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> EvalItem:
     """M2 澄清收尾后，对终态执行失败做 M3 有界修复并返回替换后的 EvalItem。
 
@@ -275,6 +287,7 @@ def repair_after_clarify(
         error_message=failed.error_message,
         max_repairs=max_repairs,
         start_attempt_no=start_attempt_no,
+        knowledge=knowledge_lookup(sample.question) if knowledge_lookup is not None else None,
     )
     attempts = [*item.attempts, *outcome.attempts]
     cost = _combined_cost_block(item.tokens, item.latency_s, outcome.attempts)
@@ -330,6 +343,7 @@ def evaluate_one(
     business_semantics: bool = False,
     repair: bool = False,
     max_repairs: int = MAX_REPAIRS,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> EvalItem:
     question = sample.question
     gold_sql = sample.gold_sql
@@ -359,10 +373,12 @@ def evaluate_one(
     failure_type: str | None = None
 
     identity = sample.customer_unique_id if sample.scope == "customer" else None
+    knowledge = knowledge_lookup(question) if knowledge_lookup is not None else None
     runtime = run_turn(
         lambda: generate_sql(
             question, model, customer_unique_id=identity,
             business_semantics=business_semantics,
+            **({"knowledge": knowledge} if knowledge is not None else {}),
         ),
         execute=execute_sql,
     )
@@ -386,6 +402,7 @@ def evaluate_one(
             error_code=label,
             error_message=runtime.error_message,
             attribution=attribution,
+            knowledge=knowledge.trace() if knowledge is not None else None,
         )
         return EvalItem(
             **common,
@@ -417,6 +434,7 @@ def evaluate_one(
             generation.latency_s,
             tokens=generation.tokens,
             attribution=attribution,
+            knowledge=generation.knowledge,
         )
         if repair:
             outcome = _run_repair_loop(
@@ -430,6 +448,8 @@ def evaluate_one(
                 error_code=pred.error_code,
                 error_message=pred.error_message,
                 max_repairs=max_repairs,
+                knowledge=knowledge,
+                knowledge_already_recorded=knowledge is not None,
             )
             attempts = [first_attempt, *outcome.attempts]
             repair_cost = _repair_cost_block(attempts)
@@ -517,6 +537,7 @@ def evaluate_one(
             error_message=gold.error_message,
             tokens=generation.tokens,
             attribution=attribution,
+            knowledge=generation.knowledge,
         )
         return EvalItem(
             **common,
@@ -558,6 +579,7 @@ def evaluate_one(
         generation.latency_s,
         tokens=generation.tokens,
         attribution=attribution,
+        knowledge=generation.knowledge,
     )
     return EvalItem(
         **common,

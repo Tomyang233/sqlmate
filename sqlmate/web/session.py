@@ -33,7 +33,7 @@ class PendingClarification:
 
     slot: ClarificationSlot
     question: str
-    options: list[dict[str, str]]
+    options: list[dict[str, Any]]
     default_option_id: str
     detection: DetectionResult | None
 
@@ -46,14 +46,7 @@ class PendingClarification:
         return cls(
             slot=question.slot,
             question=question.question,
-            options=[
-                {
-                    "id": option.id,
-                    "label": option.label,
-                    "interpretation": option.interpretation,
-                }
-                for option in question.options
-            ],
+            options=[option.to_dict() for option in question.options],
             default_option_id=question.default_option_id,
             detection=detection,
         )

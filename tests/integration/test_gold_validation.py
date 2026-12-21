@@ -5,12 +5,14 @@ import pytest
 
 from sqlmate.evaluation.dataset.dataset import EvalSample
 from sqlmate.evaluation.dataset.validate import check_sample
-from sqlmate.settings import get_settings
 
-DSN = os.getenv("SQLMATE_DSN") or get_settings().sqlmate_dsn
+# 集成测试只认显式注入的 DSN，不读 .env、不回退占位符。
+DSN = os.getenv("SQLMATE_DSN")
 
 
 def _db_available() -> bool:
+    if not DSN:
+        return False
     try:
         with psycopg.connect(DSN, connect_timeout=2):
             return True
@@ -18,7 +20,9 @@ def _db_available() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _db_available(), reason="PostgreSQL 不可用")
+pytestmark = pytest.mark.skipif(
+    not _db_available(), reason="SQLMATE_DSN 未注入或 PostgreSQL 不可用"
+)
 
 
 def test_executable_gold_passes():

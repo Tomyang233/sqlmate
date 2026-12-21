@@ -22,13 +22,14 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
 from sqlmate.agent.clarify.loop import ClarifyResult, FirstTurn
-from sqlmate.agent.clarify.protocol import ClarificationQuestion, parse_question
+from sqlmate.agent.clarify.protocol import ClarificationQuestion
+from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.orchestration.checkpointer import (
     prune_expired_sessions,
     session_checkpointer,
 )
 from sqlmate.orchestration.graph import PhaseHook, build_graph, phase_listener
-from sqlmate.orchestration.state import decode_first, decode_result
+from sqlmate.orchestration.state import decode_first, decode_question, decode_result
 from sqlmate.settings import Settings
 
 from .contract import (
@@ -104,7 +105,7 @@ def run_question(
     """首问：跑检测 + 基线生成，命中歧义则停在中断处等待作答。"""
     dsn = _dsn(settings)
     with session_checkpointer(dsn) as saver:
-        graph = build_graph(saver)
+        graph = build_graph(saver, knowledge_lookup=KnowledgeLookup(settings)) if settings.knowledge_enabled else build_graph(saver)
         config = _config(session_id)
         # 同一会话未作答又提新问题：按阶段 6 语义丢弃旧中断，只保留新问题。
         if graph.get_state(config).interrupts:
@@ -131,7 +132,7 @@ def resume_question(
     """作答：校验会话、槽位与选项后从持久化中断点续跑第二轮。"""
     dsn = _dsn(settings)
     with session_checkpointer(dsn) as saver:
-        graph = build_graph(saver)
+        graph = build_graph(saver, knowledge_lookup=KnowledgeLookup(settings)) if settings.knowledge_enabled else build_graph(saver)
         config = _config(session_id)
         snapshot = graph.get_state(config)
         if not snapshot.values and not snapshot.interrupts:
@@ -218,7 +219,9 @@ def _interrupt_question(snapshot: Any) -> ClarificationQuestion:
     payload = snapshot.interrupts[0].value
     if not isinstance(payload, dict):
         raise RuntimeError("中断载荷格式异常")
-    return parse_question(payload)
+    question = decode_question(payload)
+    assert question is not None
+    return question
 
 
 def _expired(created_at: str | None, ttl_s: int) -> bool:

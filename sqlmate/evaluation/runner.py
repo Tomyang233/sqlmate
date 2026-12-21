@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Callable
 
+from sqlmate.agent.knowledge_context import KnowledgeLookup
+from sqlmate.agent.knowledge_retrieval import RetrievalConfig
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
 from ..execution.sandbox import SandboxResult
 from ..llm import create_chat_model
@@ -67,6 +70,7 @@ def evaluate_file(
     max_repairs: int = MAX_REPAIRS,
     max_total_tokens: int | None = None,  # 运行级成本上限；超限记录当前题后中止
     on_run_created: Callable[[Path], None] | None = None,
+    rag_pair: dict[str, Any] | None = None,
 ) -> list[EvalItem]:
     # G5 已通过：M2+M3 组合不再拒绝，改为在澄清终态后追加有界修复（见 single_case.repair_after_clarify）。
     settings = get_settings()
@@ -99,6 +103,21 @@ def evaluate_file(
         splits = sorted({sample.split for sample in samples if sample.split is not None})
         run_split = "/".join(splits) if splits else None
 
+    knowledge_lookup = None
+    knowledge_meta = None
+    if stage == "v2-rag":
+        if run_split == "test":
+            raise ValueError("v2-rag 不使用封存的 test")
+        if rag_pair is not None:
+            config = RetrievalConfig(**rag_pair["knowledge"]["retrieval"])
+            knowledge_lookup = KnowledgeLookup(settings, config)
+        else:
+            knowledge_lookup = KnowledgeLookup(settings)
+        knowledge_meta = knowledge_lookup.pin_run()
+        if rag_pair is not None and knowledge_meta != rag_pair["knowledge"]:
+            raise ValueError("活动 RAG 配置与已冻结的配对计划不一致")
+    knowledge_kwargs = {"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}
+
     recorder = None
     completed_ids: set[str] = set()
     completed_count = 0
@@ -119,6 +138,8 @@ def evaluate_file(
             repair=repair,
             max_repairs=max_repairs,
             settings=settings,
+            **({"knowledge": knowledge_meta} if knowledge_meta is not None else {}),
+            **({"rag_pair_id": rag_pair["id"]} if rag_pair is not None else {}),
         )
         if resume:
             completed_ids = {
@@ -154,6 +175,7 @@ def evaluate_file(
 
         for offset, sample in enumerate(pending, start=1):
             index = completed_count + offset
+            started = perf_counter() if rag_pair is not None else None
             if clarify:
                 result, clarify_result, simulator = clarify_eval.evaluate_one_clarified(
                     sample,
@@ -162,6 +184,7 @@ def evaluate_file(
                     fast_model=fast_model,
                     business_semantics=business_semantics,
                     max_turns=max_turns,
+                    **knowledge_kwargs,
                 )
                 # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实
                 apply_clarify_meta(
@@ -181,6 +204,7 @@ def evaluate_file(
                         ),
                         business_semantics=business_semantics,
                         max_repairs=max_repairs,
+                        **knowledge_kwargs,
                     )
             else:
                 result = evaluate_one(
@@ -190,10 +214,14 @@ def evaluate_file(
                     business_semantics=business_semantics,
                     repair=repair,
                     max_repairs=max_repairs,
+                    **knowledge_kwargs,
                 )
             results.append(result)
             if recorder is not None:
-                recorder.record_item(to_record(index, sample, result))
+                record = to_record(index, sample, result)
+                if started is not None:
+                    record["pair_wall_s"] = round(perf_counter() - started, 6)
+                recorder.record_item(record)
             mark = "PASS" if result.ex else "FAIL"
             print(
                 f"[{index}/{len(samples)}] {result.id} {mark} "

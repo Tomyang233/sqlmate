@@ -182,7 +182,7 @@ deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
 
 ## 在线主链路与运行边界
 
-用户侧主链路（阶段 6–7 冻结的实现，澄清 → 生成 → 沙箱 → 图表 / 解释）：
+用户侧主链路包含可选的 v2.1 知识检索：
 
 ```mermaid
 flowchart LR
@@ -192,11 +192,13 @@ flowchart LR
     Gate -->|否| Mem["web/session.py<br/>进程内 SessionStore"]
     Graph --> Detect["detect_ambiguity<br/>候选生成 → 沙箱 → 结果分歧"]
     Mem --> Detect
-    Detect --> Gen["run_clarification<br/>基线生成"]
+    Detect --> Retrieve["可选 RAG 检索<br/>命中注入知识，未命中或故障沿用 v1"]
+    Retrieve --> Gen["基线或确认口径后的生成<br/>校验引用并移除尾注"]
     Gen --> Sandbox[("execution/sandbox.py<br/>唯一 SQL 出口 · olist_ro 只读")]
     Sandbox --> Result{"最终轮结果集"}
-    Result -->|"命中歧义"| Ask["clarification 事件<br/>固定选项追问"]
-    Ask -->|"POST /api/answer"| API
+    Result -->|"命中歧义"| Ask["clarification 事件<br/>固定选项及可用来源"]
+    Ask -->|"POST /api/answer"| Resume["校验作答并续跑<br/>使用确认口径"]
+    Resume --> Retrieve
     Result -->|"终态"| Chart["charts.py 选图<br/>explain.py 结论 + 溯源"]
     Chart --> SSE["SSE: turn / result / explain / chart / done"]
     SSE --> UI

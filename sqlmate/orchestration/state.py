@@ -8,6 +8,7 @@ checkpointer 只认可序列化数据；``ClarifyResult.to_dict()`` 不含执行
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, TypedDict
 
 from sqlmate.agent.clarify.detect import Candidate, DetectionResult, DivergentPair
@@ -72,6 +73,7 @@ def decode_turn(payload: dict[str, Any]) -> ClarifyTurn:
         latency_s=payload["latency_s"],
         tokens=payload["tokens"],
         execution=decode_execution(payload.get("execution")),
+        knowledge=payload.get("knowledge"),
     )
 
 
@@ -115,10 +117,7 @@ def encode_question(question: ClarificationQuestion | None) -> dict[str, Any] | 
     return {
         "slot": question.slot,
         "question": question.question,
-        "options": [
-            {"id": option.id, "label": option.label, "interpretation": option.interpretation}
-            for option in question.options
-        ],
+        "options": [option.to_dict() for option in question.options],
         "default_option_id": question.default_option_id,
     }
 
@@ -126,7 +125,11 @@ def encode_question(question: ClarificationQuestion | None) -> dict[str, Any] | 
 def decode_question(payload: dict[str, Any] | None) -> ClarificationQuestion | None:
     if payload is None:
         return None
-    return parse_question(payload)
+    question = parse_question(payload)
+    return replace(question, options=tuple(
+        replace(option, sources=tuple(raw.get("sources", ())))
+        for option, raw in zip(question.options, payload["options"], strict=True)
+    ))
 
 
 def encode_result(result: ClarifyResult) -> dict[str, Any]:

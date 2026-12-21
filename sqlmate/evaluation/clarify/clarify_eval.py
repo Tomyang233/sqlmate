@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Callable
 
+from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_PROTOCOL_VERSION,
     clarification_protocol_hash,
@@ -99,6 +100,7 @@ def _turn_to_attempt(
             error_code=turn.error_code,
             tokens=turn.tokens,
             attribution=attribution,
+            knowledge=turn.knowledge,
         )
         return attempt, attribution, "generation"
 
@@ -154,6 +156,7 @@ def _turn_to_attempt(
         error_message=error_message,
         tokens=turn.tokens,
         attribution=attribution,
+        knowledge=turn.knowledge,
     )
     return attempt, attribution, failure_type
 
@@ -239,6 +242,7 @@ def evaluate_one_clarified(
     *,
     business_semantics: bool = True,
     max_turns: int = MAX_TURNS,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> tuple[EvalItem, ClarifyResult, UserSimulator]:
     """单题澄清入口：跑编排循环并转换成 EvalItem。
 
@@ -266,6 +270,7 @@ def evaluate_one_clarified(
         business_semantics=business_semantics,
         customer_unique_id=identity,
         max_turns=max_turns,
+        **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
     )
 
     item = clarify_result_to_eval_item(

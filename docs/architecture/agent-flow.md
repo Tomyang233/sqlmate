@@ -4,24 +4,22 @@
 
 ## 当前 Agent 流程图
 
-以下按 2026-12-13 工作区实现核对。入口是 `evaluation.runner.evaluate_file`，
-组合调度也在 runner；图中没有假定独立会话控制器或跨请求恢复能力。
-在线跨请求恢复不在本图内，归阶段 7 的服务层图编排（[D16](../decisions/d16.md)）。
-`--clarify`、`--repair` 默认关闭，四种开关组合共用下列路径。
+评测入口是 `evaluation.runner.evaluate_file`。`--clarify`、`--repair` 默认关闭，
+`--stage v2-rag` 启用 RAG。在线跨请求恢复由阶段 7 的服务层图编排承担（[D16](../decisions/d16.md)）。
 
 ```mermaid
 flowchart TD
     Input["问题、身份与业务口径配置"] --> Mode{"开启 clarify？"}
-    Mode -->|否| Single["run_turn：生成 SQL → 沙箱执行"]
+    Mode -->|否| Single["单轮：按需检索 → run_turn<br/>生成 SQL → 沙箱执行"]
     Mode -->|是| Detect["detect_ambiguity：槽位分类与规则过滤<br/>候选生成 → 沙箱执行 → 结果分歧比较"]
-    Detect --> Base["run_turn：无澄清基线 turn 1<br/>无论检测结果如何都尝试生成与执行"]
+    Detect --> Base["无澄清基线 turn 1<br/>按需检索 → run_turn → 沙箱执行"]
     Base --> Ask{"需要澄清且未达轮次上限？"}
     Ask -->|否| Keep["保留 turn 1"]
-    Ask -->|是| Answer["固定选项问题 → answer_callback<br/>当前评测由 UserSimulator 作答"]
+    Ask -->|是| Answer["固定选项及可用来源 → answer_callback<br/>当前评测由 UserSimulator 作答"]
     Answer --> Valid{"返回合法选项 id？"}
     Valid -->|否：异常、弃权或无效| Keep
     Valid -->|是| Context["ClarificationContext<br/>当前歧义点 + 最新合法回答"]
-    Context --> Regenerate["run_turn：带澄清口径重生成 turn 2<br/>并经沙箱执行"]
+    Context --> Regenerate["用确认口径按需再检索<br/>重生成 turn 2 → 沙箱执行"]
     Regenerate --> OK{"turn 2 执行成功？"}
     OK -->|是| Choose["采用 turn 2"]
     OK -->|否：生成或执行失败| Keep
@@ -36,7 +34,7 @@ flowchart TD
     Recovered -->|否| Final
     Replace --> Output["评测层汇集逐轮结果、EX 与归因"]
     Final --> Output
-    Output --> Save["records → items.jsonl<br/>summary → 汇总产物"]
+    Output --> Save["items.jsonl：逐题 EX 与知识来源<br/>run.json：快照、索引与检索配置"]
 ```
 
 图中的生成步骤若抛异常，不会继续执行 SQL。检测异常、弃权、候选失败或无分歧时不追问；
@@ -46,6 +44,24 @@ flowchart TD
 gold 由评测适配层通过沙箱执行并缓存；澄清适配可在组合修复前完成该段 EX 标注，
 修复适配在修复内核返回后裁决新增轮次。图末表示汇集这些结果，不代表所有 EX 都只在最后计算。
 运行节点不读取 gold/EX；检测中的比较是候选之间的结果分歧比较，不是与 gold 比较。
+
+### 知识检索与引用
+
+```mermaid
+flowchart LR
+    Question["原问题与已确认口径"] --> Gate{"启用 RAG？"}
+    Gate -->|是| Search["活动索引版本校验<br/>余弦检索并应用阈值 0.55 与注入预算"]
+    Search -->|命中| Context["将选中条目和 schema 注入生成"]
+    Search -->|未命中或故障回退| Base["沿用 v1 生成上下文"]
+    Gate -->|否| Base
+    Context --> Cite["校验引用属于本轮注入条目<br/>移除引用尾注"]
+    Cite --> Sandbox["沙箱执行 SQL"]
+    Base --> Sandbox
+```
+
+首轮所有澄清选项都有注入条目支撑时，选项会附上来源。确认后重新检索，生成的引用只从该轮注入项校验。
+检测阶段的候选 SQL 继续用于分歧判定。RAG 修复轮可以复用检索结果，仍在沙箱执行。
+知识快照及验收见 [RAG 知识库](../rag-knowledge.md)。
 
 ### 有界修复子流程
 

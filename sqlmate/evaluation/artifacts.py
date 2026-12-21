@@ -302,6 +302,8 @@ class RunRecorder:
         max_repairs: int = MAX_REPAIRS,  # 最大修复轮数；仅 repair=True 时生效
         root: str | Path | None = None,
         settings: Settings | None = None,
+        knowledge: dict[str, Any] | None = None,
+        rag_pair_id: str | None = None,
     ) -> "RunRecorder":
         resolved_settings = settings or get_settings()
         dataset = Path(dataset_path)
@@ -334,6 +336,10 @@ class RunRecorder:
             if not meta_path.exists():
                 raise ValueError(f"{target} 缺少 run.json，无法续跑")
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta.get("rag_pair_id") != rag_pair_id:
+                raise ValueError("配对计划与 run.json 不一致，不能续跑")
+            if meta.get("knowledge") != knowledge:
+                raise ValueError("RAG 索引或检索配置与 run.json 不一致，不能续跑")
             expected_hash = (meta.get("dataset") or {}).get("sha256")
             if expected_hash != dataset_hash:
                 raise ValueError("数据集内容与 run.json 不一致，不能续跑")
@@ -432,6 +438,10 @@ class RunRecorder:
             repair=repair,
             max_repairs=max_repairs,
         )
+        if knowledge is not None:
+            meta["knowledge"] = knowledge
+        if rag_pair_id is not None:
+            meta["rag_pair_id"] = rag_pair_id
         recorder = cls(target, meta)
         recorder._write_meta()
         return recorder

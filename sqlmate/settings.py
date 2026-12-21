@@ -1,10 +1,16 @@
-"""项目配置：统一从 .env 读取，不把密钥散落在代码里。"""
+"""项目配置：统一从 .env 读取，不把密钥散落在代码里。
+
+测试进程可用 ``SQLMATE_SKIP_DOTENV=1`` 显式跳过 ``.env``：应用正常启动不受影响，
+沙箱内的单元测试因此只依赖默认值或显式注入的环境变量。
+"""
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,18 +18,48 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 
+# 跳过 .env 的开关；必须在 Settings 实例化前设置才生效。
+SKIP_DOTENV_ENV = "SQLMATE_SKIP_DOTENV"
+
+
+def dotenv_disabled() -> bool:
+    """测试入口等场景显式跳过 .env，配置只来自环境变量与默认值。"""
+    return os.getenv(SKIP_DOTENV_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def load_env_files(paths: Iterable[Path]) -> None:
+    """可信运行器入口：把显式配置文件的键注入进程环境。
+
+    调用前已存在的进程变量优先；同一次加载中后文件覆盖前文件。
+    只写内存、不回显内容。用于 CLI / 脚本在 ``get_settings()`` 之前加载，
+    使下游模块与显式传入的 ``Settings`` 看到同一份配置。
+    """
+    from dotenv import dotenv_values
+
+    existing = set(os.environ)
+    for path in paths:
+        for key, value in dotenv_values(path).items():
+            if value is not None and key not in existing:
+                os.environ[key] = value
+
+
 ThinkingStyle = Literal["chat_template", "dashscope", "none"]
 RateLimitBackend = Literal["auto", "memory", "postgres"]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=str(ENV_FILE),
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
         case_sensitive=False,
     )
+
+    def __init__(self, **values: Any) -> None:
+        # 默认读 .env；测试入口置 SQLMATE_SKIP_DOTENV=1 后只认环境变量与默认值。
+        if not dotenv_disabled():
+            values.setdefault("_env_file", str(ENV_FILE))
+        super().__init__(**values)
 
     # ---------- 数据库 ----------
     sqlmate_dsn: str = "postgresql://olist_ro:CHANGE_ME_OLIST_RO_PW@127.0.0.1:5432/olist"
@@ -51,6 +87,9 @@ class Settings(BaseSettings):
     embedding_api_key: SecretStr | None = None
     embedding_model: str | None = None
     embedding_dim: int = 4096
+    embedding_model_version: str | None = None
+    sqlmate_knowledge_dsn: SecretStr | None = None
+    knowledge_enabled: bool = False  # 在线入口开关，评测使用 --stage v2-rag
 
     # ---------- 评测产物 ----------
     artifacts_dir: Path = PROJECT_ROOT / "artifacts" / "runs"

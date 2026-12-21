@@ -110,6 +110,16 @@ uv run python scripts/compare_runs.py <run_a> <run_b>          # 配对比较与
 - 所有 SQL（含 gold）只经 `sqlmate.execution.sandbox.execute_sql`，失败结果按裁决层口径判定。
 - 运行产物落在 `artifacts/runs/<run_id>/`，并自动更新 `artifacts/runs/index.md`。
 
+测试默认不读 `.env`（`tests/conftest.py` 置 `SQLMATE_SKIP_DOTENV=1`），单测只用默认值；
+集成测试需显式注入 DSN，未注入即跳过：
+
+```bash
+SQLMATE_DSN='postgresql://olist_ro:<pw>@127.0.0.1:5432/olist' uv run pytest tests/integration
+SQLMATE_KNOWLEDGE_TEST_DSN=postgresql://... uv run pytest tests/integration/test_knowledge_index.py
+```
+
+应用正常启动逻辑不变：未置 `SQLMATE_SKIP_DOTENV` 时仍从 `.env` 加载。
+
 ## 复现顺序（交付核对）
 
 前置：`uv sync` 完成；Docker 24+ / Compose v2.20+；并列 checkout 前端仓（Node 20+）；

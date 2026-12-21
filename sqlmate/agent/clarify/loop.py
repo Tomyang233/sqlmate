@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from sqlmate.execution.sandbox import ExecKwargs, SandboxResult, execute_sql
@@ -26,6 +26,8 @@ from sqlmate.agent.clarify.protocol import (
     build_question,
 )
 from sqlmate.agent.clarify.context import ClarificationContext
+from sqlmate.agent.clarify.knowledge import ground_options
+from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.state import AgentPhase, AgentState
 from sqlmate.agent.clarify.detect import DetectionResult, detect_ambiguity
 from sqlmate.agent.generate import generate_sql
@@ -58,15 +60,14 @@ class ClarifyTurn:
     latency_s: float
     tokens: dict[str, int] | None
     execution: SandboxResult | None = None
+    knowledge: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "turn": self.turn,
             "asked_slot": self.asked_slot,
-            "options": [
-                {"id": o.id, "label": o.label, "interpretation": o.interpretation}
-                for o in self.options
-            ],
+            "options": [option.to_dict() for option in self.options],
+            **({"knowledge": self.knowledge} if self.knowledge is not None else {}),
             "answer": self.answer,
             "sql": self.sql,
             "execution_ok": self.execution_ok,
@@ -153,6 +154,7 @@ def run_clarification(
     on_phase: Callable[[AgentPhase], None] | None = None,
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> ClarifyResult:
     """跑一轮澄清编排：先检测，命中则追问并重生成，否则走基线。
 
@@ -181,6 +183,7 @@ def run_clarification(
         on_phase=on_phase,
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
+        knowledge_lookup=knowledge_lookup,
         state=state,
     )
     if first.result is not None:
@@ -205,6 +208,7 @@ def run_clarification(
         max_turns=max_turns,
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
+        knowledge_lookup=knowledge_lookup,
         state=state,
     )
 
@@ -221,6 +225,7 @@ def run_first_turn(
     on_phase: Callable[[AgentPhase], None] | None = None,
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
+    knowledge_lookup: KnowledgeLookup | None = None,
     state: AgentState | None = None,
 ) -> FirstTurn:
     """检测 + 基线生成（turn 1）；命中歧义时停在待作答状态并转入 CLARIFYING。"""
@@ -258,6 +263,7 @@ def run_first_turn(
         state=state,
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
+        knowledge_lookup=knowledge_lookup,
     )
 
     # 3. 不追问 / 达到轮次上限 / 缺槽位 → 首轮即终态
@@ -290,10 +296,14 @@ def run_first_turn(
             result=_finished(question, (base_turn,), 1, detection, business_semantics,
                              max_turns, TERM_DEGRADED, state),
         )
+    clarification = ground_options(build_question(detection.slot), base_turn.knowledge)
+    option_citations = {option.id: list(option.sources) for option in clarification.options if option.sources}
+    if option_citations and base_turn.knowledge is not None:
+        base_turn = replace(base_turn, knowledge={**base_turn.knowledge, "option_citations": option_citations})
     return FirstTurn(
         detection=detection,
         turn=base_turn,
-        question=build_question(detection.slot),
+        question=clarification,
         result=None,
     )
 
@@ -310,6 +320,7 @@ def continue_after_choice(
     on_phase: Callable[[AgentPhase], None] | None = None,
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
+    knowledge_lookup: KnowledgeLookup | None = None,
     state: AgentState | None = None,
 ) -> ClarifyResult:
     """用首轮结论续跑：不重跑检测与 turn 1，非法作答保守回退基线。
@@ -348,6 +359,7 @@ def continue_after_choice(
         state=state,
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
+        knowledge_lookup=knowledge_lookup,
     )
 
     if clar_turn.execution_ok:
@@ -398,6 +410,7 @@ def _generate_turn(
     state: AgentState,
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
+    knowledge_lookup: KnowledgeLookup | None = None,
 ) -> ClarifyTurn:
     """生成并执行一轮；EX 由评测适配层计算，生成异常记为 llm_error。"""
     exec_kwargs: ExecKwargs = {}
@@ -408,10 +421,12 @@ def _generate_turn(
     execute: Callable[[str], SandboxResult] = (
         execute_sql if not exec_kwargs else lambda sql: execute_sql(sql, **exec_kwargs)
     )
+    knowledge = knowledge_lookup(question, clarification) if knowledge_lookup is not None else None
     runtime = run_turn(
         lambda: generate_sql(
             question, model, customer_unique_id=customer_unique_id,
             business_semantics=business_semantics, clarification=clarification,
+            **({"knowledge": knowledge} if knowledge is not None else {}),
         ),
         execute=execute, state=state,
     )
@@ -423,4 +438,5 @@ def _generate_turn(
         ex=None, execution=pred, error_code=runtime.error_code,
         latency_s=runtime.latency_s,
         tokens=generation.tokens if generation else None,
+        knowledge=(generation.knowledge if generation else knowledge.trace() if knowledge else None),
     )
