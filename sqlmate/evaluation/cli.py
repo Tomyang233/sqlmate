@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         default="diag",
         help="实验阶段标签，写入 run.json；diag=诊断/冒烟（默认），阶段基线显式传 m0/m1/m2/m3，启用 RAG 传 v2-rag",
     )
+    parser.add_argument("--planning", action="store_true", help="启用规划并记录轨迹，需配合 --clarify")
     parser.add_argument("--no-save", action="store_true", help="不落盘运行产物")
     parser.add_argument("--run-dir", default=None, help="指定产物目录")
     parser.add_argument(
@@ -107,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.planning and (not args.clarify or args.stage == "v2-rag" or args.split == "test"):
+        parser.error("--planning 需要 --clarify，不能与 v2-rag 或 --split test 同用")
     if args.resume and not args.run_dir:
         parser.error("--resume 需要配合 --run-dir 指定已有运行目录")
     if args.resume and args.no_save:
@@ -146,6 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             fast=args.fast,
             max_total_tokens=args.max_total_tokens,
             on_run_created=created.append,
+            **({"planning": True} if args.planning else {}),
         )
     except TokenBudgetExceeded as exc:
         print(f"\n{exc}", file=sys.stderr)

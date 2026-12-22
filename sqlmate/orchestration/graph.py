@@ -21,6 +21,7 @@ from langgraph.types import interrupt
 
 from sqlmate.agent.clarify.loop import MAX_TURNS, continue_after_choice, run_first_turn
 from sqlmate.agent.state import AgentPhase, AgentState
+from sqlmate.agent.planning import PlanningLimits
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 
 from .state import GraphState, decode_first, encode_first, encode_result
@@ -62,6 +63,7 @@ def build_graph(
         question = state.get("question")
         assert question is not None, "图状态缺少 question"
         agent_state = AgentState(on_transition=_emit_phase)
+        limits = state.get("planning_limits")
         first = run_first_turn(
             question,
             business_semantics=state.get("business_semantics", True),
@@ -69,6 +71,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
+            **({"planning_limits": PlanningLimits.model_validate(limits)} if limits is not None else {}),
             **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
             state=agent_state,
         )
@@ -87,6 +90,7 @@ def build_graph(
         first = decode_first(first_payload)
         question = state.get("question")
         assert question is not None, "图状态缺少 question"
+        limits = state.get("planning_limits")
         result = continue_after_choice(
             question,
             first,
@@ -96,6 +100,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
+            **({"planning_limits": PlanningLimits.model_validate(limits)} if limits is not None else {}),
             **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
             on_phase=_emit_phase,
         )

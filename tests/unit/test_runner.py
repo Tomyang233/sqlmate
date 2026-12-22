@@ -1438,6 +1438,23 @@ def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
     assert summary["ex"] == 2
 
 
+def test_evaluate_file_persists_pair_id_and_rejects_mismatched_resume(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    monkeypatch.setattr(runner, "RunRecorder", RealRunRecorder)
+    path = _write_dataset(tmp_path, splits=("dev",))
+    run_dir = tmp_path / "run"
+
+    runner.evaluate_file(path, split="dev", save=True, run_dir=run_dir, planning_pair_id="pair-a")
+
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert meta["planning_pair_id"] == "pair-a"
+
+    with pytest.raises(ValueError, match="配对"):
+        runner.evaluate_file(
+            path, split="dev", save=True, run_dir=run_dir, resume=True, planning_pair_id="pair-b"
+        )
+
+
 def test_evaluate_file_resume_rejects_changed_dataset(monkeypatch, tmp_path):
     _patch_pipeline(monkeypatch)
     monkeypatch.setattr(runner, "RunRecorder", RealRunRecorder)

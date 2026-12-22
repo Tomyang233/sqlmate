@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, TypeGuard
 
 from sqlmate.agent.clarify.detect import DetectionResult
+from sqlmate.agent.clarify.loop import FirstTurn
+from sqlmate.agent.planning import PlanningLimits
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
 
 DEFAULT_TTL_S = 2 * 60 * 60.0
@@ -36,6 +38,8 @@ class PendingClarification:
     options: list[dict[str, Any]]
     default_option_id: str
     detection: DetectionResult | None
+    first: FirstTurn | None = None
+    planning_limits: PlanningLimits | None = None
 
     @classmethod
     def from_question(

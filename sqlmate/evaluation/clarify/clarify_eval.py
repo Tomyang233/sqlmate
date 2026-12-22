@@ -20,6 +20,7 @@ from dataclasses import replace
 from typing import Any, Callable
 
 from sqlmate.agent.knowledge_context import KnowledgeLookup
+from sqlmate.agent.planning import PlanningLimits
 from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_PROTOCOL_VERSION,
     clarification_protocol_hash,
@@ -101,6 +102,7 @@ def _turn_to_attempt(
             tokens=turn.tokens,
             attribution=attribution,
             knowledge=turn.knowledge,
+            planning=turn.planning,
         )
         return attempt, attribution, "generation"
 
@@ -157,6 +159,7 @@ def _turn_to_attempt(
         tokens=turn.tokens,
         attribution=attribution,
         knowledge=turn.knowledge,
+        planning=turn.planning,
     )
     return attempt, attribution, failure_type
 
@@ -243,6 +246,7 @@ def evaluate_one_clarified(
     business_semantics: bool = True,
     max_turns: int = MAX_TURNS,
     knowledge_lookup: KnowledgeLookup | None = None,
+    planning_limits: PlanningLimits | None = None,
 ) -> tuple[EvalItem, ClarifyResult, UserSimulator]:
     """单题澄清入口：跑编排循环并转换成 EvalItem。
 
@@ -271,6 +275,7 @@ def evaluate_one_clarified(
         customer_unique_id=identity,
         max_turns=max_turns,
         **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
+        **({"planning_limits": planning_limits} if planning_limits is not None else {}),
     )
 
     item = clarify_result_to_eval_item(

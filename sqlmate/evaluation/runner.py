@@ -8,6 +8,9 @@ from typing import Any, Callable
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.knowledge_retrieval import RetrievalConfig
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
+from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning_tools import TOOL_CONTRACT_VERSION
+from sqlmate.agent.planning_trace import TRACE_VERSION
 from ..execution.sandbox import SandboxResult
 from ..llm import create_chat_model
 from ..settings import get_settings
@@ -71,9 +74,21 @@ def evaluate_file(
     max_total_tokens: int | None = None,  # 运行级成本上限；超限记录当前题后中止
     on_run_created: Callable[[Path], None] | None = None,
     rag_pair: dict[str, Any] | None = None,
+    planning: bool = False,
+    planning_pair_id: str | None = None,
 ) -> list[EvalItem]:
     # G5 已通过：M2+M3 组合不再拒绝，改为在澄清终态后追加有界修复（见 single_case.repair_after_clarify）。
+    if planning and (not clarify or stage == "v2-rag" or split == "test"):
+        raise ValueError("规划评测需要澄清入口，且不与 RAG 或封存集同跑")
     settings = get_settings()
+    planning_limits = PlanningLimits.from_settings(settings) if planning else None
+    if planning_limits is not None and repair:
+        planning_limits = PlanningLimits.model_validate({**planning_limits.model_dump(), "max_revisions": max_repairs})
+    planning_meta = (
+        {"enabled": True, "tool_contract_version": TOOL_CONTRACT_VERSION,
+         "trace_version": TRACE_VERSION, "budget": planning_limits.model_dump()}
+        if planning_limits is not None else None
+    )
     if save is None:
         save = settings.save_artifacts
     if resume and (not save or run_dir is None):
@@ -138,6 +153,8 @@ def evaluate_file(
             repair=repair,
             max_repairs=max_repairs,
             settings=settings,
+            **({"planning": planning_meta} if planning_meta is not None else {}),
+            **({"planning_pair_id": planning_pair_id} if planning_pair_id is not None else {}),
             **({"knowledge": knowledge_meta} if knowledge_meta is not None else {}),
             **({"rag_pair_id": rag_pair["id"]} if rag_pair is not None else {}),
         )
@@ -160,7 +177,7 @@ def evaluate_file(
     results: list[EvalItem] = []
 
     try:
-        model = create_chat_model(
+        model = None if planning else create_chat_model(
             streaming=False,
             enable_thinking=settings.llm_enable_thinking,
         )
@@ -175,7 +192,7 @@ def evaluate_file(
 
         for offset, sample in enumerate(pending, start=1):
             index = completed_count + offset
-            started = perf_counter() if rag_pair is not None else None
+            started = perf_counter() if rag_pair is not None or planning_pair_id is not None else None
             if clarify:
                 result, clarify_result, simulator = clarify_eval.evaluate_one_clarified(
                     sample,
@@ -184,13 +201,14 @@ def evaluate_file(
                     fast_model=fast_model,
                     business_semantics=business_semantics,
                     max_turns=max_turns,
+                    **({"planning_limits": planning_limits} if planning_limits is not None else {}),
                     **knowledge_kwargs,
                 )
                 # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实
                 apply_clarify_meta(
                     result, clarify_eval.clarify_block_meta(clarify_result, simulator)
                 )
-                if repair:
+                if repair and not planning:
                     # M2+M3 组合：在澄清终态之后追加 M3 有界修复（只在终态执行失败时触发）。
                     # 修复轮接在澄清 attempts 之后，final_turn 指向实际采用轮，两者互不覆盖。
                     result = repair_after_clarify(

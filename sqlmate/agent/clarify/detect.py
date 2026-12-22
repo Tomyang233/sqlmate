@@ -162,7 +162,11 @@ CLASSIFIER_RETRY_PROMPT = """你是 Text-to-SQL 系统的歧义检测器。用�
 # 否则模型会忽略当前选项、退回同一个默认口径。
 _CANDIDATE_INSTRUCTIONS: dict[ClarificationSlot, dict[str, str]] = {
     "time_range": {
-        "rolling_30d": "时间下界用锚点向前 interval '30 days'，不要用自然月边界。",
+        "rolling_30d": (
+            "时间下界用锚点向前 interval '30 days'，不要用自然月边界。"
+            "题目明确截止时点时，用该时点同时计算下界和排他的上界，不要用数据最晚时间替换锚点。"
+            "未给截止时点时，默认用数据中对应业务事件的最晚时间作为锚点，并包含锚点事件。"
+        ),
         "calendar_month": (
             "时间下界用 date_trunc('month', 锚点) 或当月 1 日零点，不要用固定的 30 天；"
             "题目给了截止时点时以它为锚点，不要改用数据中的最大值。"

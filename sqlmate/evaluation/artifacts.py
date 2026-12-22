@@ -304,8 +304,11 @@ class RunRecorder:
         settings: Settings | None = None,
         knowledge: dict[str, Any] | None = None,
         rag_pair_id: str | None = None,
+        planning: dict[str, Any] | None = None,
+        planning_pair_id: str | None = None,
     ) -> "RunRecorder":
         resolved_settings = settings or get_settings()
+        planning = planning if planning is not None else {"enabled": False}
         dataset = Path(dataset_path)
         dataset_hash = sha256_file(dataset)
         timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
@@ -336,6 +339,12 @@ class RunRecorder:
             if not meta_path.exists():
                 raise ValueError(f"{target} 缺少 run.json，无法续跑")
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta.get("planning_pair_id") != planning_pair_id:
+                raise ValueError("规划配对计划与 run.json 不一致，不能续跑")
+            if planning_pair_id is not None and meta.get("planning_pair_fast_model") != resolved_settings.model_for("fast"):
+                raise ValueError("规划配对的 fast 模型与 run.json 不一致，不能续跑")
+            if meta.get("planning", {"enabled": False}) != planning:
+                raise ValueError("规划开关、契约版本或预算与 run.json 不一致，不能续跑")
             if meta.get("rag_pair_id") != rag_pair_id:
                 raise ValueError("配对计划与 run.json 不一致，不能续跑")
             if meta.get("knowledge") != knowledge:
@@ -438,6 +447,10 @@ class RunRecorder:
             repair=repair,
             max_repairs=max_repairs,
         )
+        meta["planning"] = planning
+        if planning_pair_id is not None:
+            meta["planning_pair_id"] = planning_pair_id
+            meta["planning_pair_fast_model"] = resolved_settings.model_for("fast")
         if knowledge is not None:
             meta["knowledge"] = knowledge
         if rag_pair_id is not None:

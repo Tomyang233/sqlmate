@@ -25,7 +25,7 @@ REFERENCE = PROJECT_ROOT / "artifacts/runs/20261213T210107_m2m3_dev140_deepseek-
 RUN_OPTIONS = {"business_semantics": True, "clarify": True, "repair": True, "max_turns": 2, "max_repairs": 2}
 STAGES = ("m2m3", "v2-rag")
 N_DEV = 140
-V1_DEV_SHA256 = "74cbd985a1901ca0f739a2c4ac9d0001aabd237619f817399669905cd9444978"
+V1_DEV_SHA256 = "b550cb086ed4547db5579d9244a58994799b32065f2661138c7c592e2e3fc4cc"
 METADATA_KEYS = ("model", "database", "clarify", "repair", "code")
 # 传输层重试只影响网关失败后的重发次数，不改变模型生成配置；允许与 v1 参考不同，但必须写进计划与报告。
 TRANSPORT_KEYS = ("max_retries",)

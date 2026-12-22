@@ -15,10 +15,11 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
-from sqlmate.execution.sandbox import ExecKwargs, SandboxResult, execute_sql
+from sqlmate.execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS, ExecKwargs, SandboxResult, execute_sql
 from sqlmate.agent.clarify.protocol import (
     ClarificationOption,
     ClarificationQuestion,
@@ -32,6 +33,8 @@ from sqlmate.agent.state import AgentPhase, AgentState
 from sqlmate.agent.clarify.detect import DetectionResult, detect_ambiguity
 from sqlmate.agent.generate import generate_sql
 from sqlmate.agent.turn import run_turn
+from sqlmate.agent.planning import PlanningLimits, PlanningUsage, plan_query
+from sqlmate.agent.planning_trace import PlanningTrace
 
 CLARIFY_LOOP_VERSION = "v2"
 MAX_TURNS = 2  # 一轮基线生成 + 最多一轮澄清后重生成
@@ -61,6 +64,8 @@ class ClarifyTurn:
     tokens: dict[str, int] | None
     execution: SandboxResult | None = None
     knowledge: dict[str, Any] | None = None
+    planning_slot: ClarificationSlot | None = None
+    planning: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,6 +144,7 @@ class FirstTurn:
     turn: ClarifyTurn
     question: ClarificationQuestion | None
     result: ClarifyResult | None
+    planning_usage: PlanningUsage | None = None
 
 
 def run_clarification(
@@ -155,6 +161,7 @@ def run_clarification(
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
     knowledge_lookup: KnowledgeLookup | None = None,
+    planning_limits: PlanningLimits | None = None,
 ) -> ClarifyResult:
     """跑一轮澄清编排：先检测，命中则追问并重生成，否则走基线。
 
@@ -184,6 +191,7 @@ def run_clarification(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
         knowledge_lookup=knowledge_lookup,
+        planning_limits=planning_limits,
         state=state,
     )
     if first.result is not None:
@@ -209,6 +217,7 @@ def run_clarification(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
         knowledge_lookup=knowledge_lookup,
+        planning_limits=planning_limits,
         state=state,
     )
 
@@ -226,6 +235,7 @@ def run_first_turn(
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
     knowledge_lookup: KnowledgeLookup | None = None,
+    planning_limits: PlanningLimits | None = None,
     state: AgentState | None = None,
 ) -> FirstTurn:
     """检测 + 基线生成（turn 1）；命中歧义时停在待作答状态并转入 CLARIFYING。"""
@@ -249,6 +259,8 @@ def run_first_turn(
         except Exception:
             detection = None
 
+    planning_usage = PlanningUsage() if planning_limits is not None else None
+
     # 2. 基线生成（turn 1，无澄清）—— 始终执行，对应 EX@first
     base_turn = _generate_turn(
         turn_no=1,
@@ -264,16 +276,21 @@ def run_first_turn(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
         knowledge_lookup=knowledge_lookup,
+        planning_limits=planning_limits,
+        planning_usage=planning_usage,
+        allow_planning_clarification=max_turns > 1,
     )
 
     # 3. 不追问 / 达到轮次上限 / 缺槽位 → 首轮即终态
-    if detection is None or not detection.should_clarify:
+    detected = detection is not None and detection.should_clarify
+    if not detected and base_turn.planning_slot is None:
+        reason = TERM_DEGRADED if planning_usage is not None and not base_turn.execution_ok else TERM_NO_CLARIFY
         return FirstTurn(
             detection=detection,
             turn=base_turn,
             question=None,
             result=_finished(question, (base_turn,), 1, detection, business_semantics,
-                             max_turns, TERM_NO_CLARIFY, state),
+                             max_turns, reason, state),
         )
 
     # 达到轮次上限（如 max_turns=1 的消融）→ 不澄清
@@ -287,8 +304,8 @@ def run_first_turn(
         )
 
     state.transition(AgentPhase.CLARIFYING)
-    if detection.slot is None:
-        # should_clarify 为 True 时 slot 必有值；防御性兜底
+    slot = (detection.slot if detected else None) or base_turn.planning_slot
+    if slot is None:
         return FirstTurn(
             detection=detection,
             turn=base_turn,
@@ -296,7 +313,7 @@ def run_first_turn(
             result=_finished(question, (base_turn,), 1, detection, business_semantics,
                              max_turns, TERM_DEGRADED, state),
         )
-    clarification = ground_options(build_question(detection.slot), base_turn.knowledge)
+    clarification = ground_options(build_question(slot), base_turn.knowledge)
     option_citations = {option.id: list(option.sources) for option in clarification.options if option.sources}
     if option_citations and base_turn.knowledge is not None:
         base_turn = replace(base_turn, knowledge={**base_turn.knowledge, "option_citations": option_citations})
@@ -305,6 +322,7 @@ def run_first_turn(
         turn=base_turn,
         question=clarification,
         result=None,
+        planning_usage=planning_usage,
     )
 
 
@@ -321,6 +339,7 @@ def continue_after_choice(
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
     knowledge_lookup: KnowledgeLookup | None = None,
+    planning_limits: PlanningLimits | None = None,
     state: AgentState | None = None,
 ) -> ClarifyResult:
     """用首轮结论续跑：不重跑检测与 turn 1，非法作答保守回退基线。
@@ -340,19 +359,23 @@ def continue_after_choice(
         if option_id is not None
         else None
     )
-    if selected is None:
+    recover_abstention = (
+        selected is None and not first.turn.execution_ok and max_turns > 1
+        and planning_limits is not None and first.planning_usage is not None
+    )
+    if selected is None and not recover_abstention:
         return _finished(question, (first.turn,), 1, first.detection, business_semantics,
                          max_turns, TERM_DEGRADED, state, finish=shared_state)
 
     # 4. 澄清后重生成（turn 2）
-    clarification = ClarificationContext(question_obj.slot, selected.id).to_prompt()
+    clarification = ClarificationContext(question_obj.slot, selected.id).to_prompt() if selected is not None else None
     clar_turn = _generate_turn(
         turn_no=2,
         question=question,
         model=sql_model,
         asked_slot=question_obj.slot,
         options=question_obj.options,
-        answer=selected.id,
+        answer=selected.id if selected is not None else None,
         clarification=clarification,
         business_semantics=business_semantics,
         customer_unique_id=customer_unique_id,
@@ -360,11 +383,14 @@ def continue_after_choice(
         statement_timeout_ms=statement_timeout_ms,
         max_rows=max_rows,
         knowledge_lookup=knowledge_lookup,
+        planning_limits=planning_limits,
+        planning_usage=replace(first.planning_usage) if first.planning_usage is not None else None,
     )
 
     if clar_turn.execution_ok:
         return _finished(question, (first.turn, clar_turn), 2, first.detection,
-                         business_semantics, max_turns, TERM_CLARIFIED, state, finish=shared_state)
+                         business_semantics, max_turns, TERM_DEGRADED if recover_abstention else TERM_CLARIFIED,
+                         state, finish=shared_state)
     # 澄清生成执行失败 → 保守回退基线，不让澄清把正确答案搞砸
     return _finished(question, (first.turn, clar_turn), 1, first.detection,
                      business_semantics, max_turns, TERM_DEGRADED, state, finish=shared_state)
@@ -411,6 +437,9 @@ def _generate_turn(
     statement_timeout_ms: int | None = None,
     max_rows: int | None = None,
     knowledge_lookup: KnowledgeLookup | None = None,
+    planning_limits: PlanningLimits | None = None,
+    planning_usage: PlanningUsage | None = None,
+    allow_planning_clarification: bool = False,
 ) -> ClarifyTurn:
     """生成并执行一轮；EX 由评测适配层计算，生成异常记为 llm_error。"""
     exec_kwargs: ExecKwargs = {}
@@ -422,6 +451,36 @@ def _generate_turn(
         execute_sql if not exec_kwargs else lambda sql: execute_sql(sql, **exec_kwargs)
     )
     knowledge = knowledge_lookup(question, clarification) if knowledge_lookup is not None else None
+    if planning_limits is not None and planning_usage is not None:
+        state.transition(AgentPhase.GENERATING)
+        started = time.monotonic()
+        previous = planning_usage.tokens() or {}
+        trace = PlanningTrace()
+        planned = plan_query(
+            question, limits=planning_limits, usage=planning_usage, model=model,
+            customer_unique_id=customer_unique_id, business_semantics=business_semantics,
+            clarification=clarification, allow_clarification=allow_planning_clarification,
+            knowledge=knowledge,
+            statement_timeout_ms=min(DEFAULT_TIMEOUT_MS, statement_timeout_ms or DEFAULT_TIMEOUT_MS),
+            max_rows=min(DEFAULT_MAX_ROWS, max_rows or DEFAULT_MAX_ROWS),
+            on_execute=lambda: state.transition(AgentPhase.EXECUTING),
+            trace=trace,
+        )
+        execution = planned.execution
+        tokens = {
+            name: count - previous.get(name, 0)
+            for name, count in (planning_usage.tokens() or {}).items()
+        }
+        return ClarifyTurn(
+            turn=turn_no, asked_slot=asked_slot, options=options, answer=answer,
+            sql=planned.sql, execution_ok=execution is not None, ex=None, execution=execution,
+            error_code=None if execution is not None else f"planning_{planned.reason}",
+            latency_s=time.monotonic() - started, tokens=tokens if any(tokens.values()) else None,
+            knowledge=knowledge.trace() if knowledge is not None else None,
+            planning_slot=planned.slot,
+            planning=trace.finish(planned, planning_usage),
+        )
+
     runtime = run_turn(
         lambda: generate_sql(
             question, model, customer_unique_id=customer_unique_id,

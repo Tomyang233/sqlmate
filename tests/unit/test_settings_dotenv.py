@@ -46,3 +46,10 @@ def test_load_env_files_injects_without_overriding_process_env(tmp_path, monkeyp
     monkeypatch.setenv("LLM_FAST_MODEL", "from-process")
     settings.load_env_files([path])
     assert os.environ["LLM_FAST_MODEL"] == "from-process"
+
+
+def test_planning_is_disabled_by_default(monkeypatch):
+    monkeypatch.setenv(settings.SKIP_DOTENV_ENV, "1")
+    monkeypatch.delenv("PLANNING_ENABLED", raising=False)
+
+    assert settings.Settings().planning_enabled is False

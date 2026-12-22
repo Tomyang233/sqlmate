@@ -3523,7 +3523,7 @@
     "scope": "customer",
     "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
     "split": "dev",
-    "question": "我2017年和2018年下的订单中，已签收的订单分别有多少笔提前到、准时到和晚到？按签收日期与预计送达日期比较，同一天就算准时，不比较当天的具体时刻。缺少任一时间的订单不算，按提前、准时、晚到的顺序列出，没有订单的类别不显示。",
+    "question": "把我在2017年和2018年下的订单合在一起统计。已签收的订单中，提前到、准时到和晚到的各有多少笔？只按配送类别统计，不按年份分组。按签收日期与预计送达日期比较，同一天就算准时，不比较当天的具体时刻。缺少任一时间的订单不算，按提前、准时、晚到的顺序列出，没有订单的类别不显示。",
     "gold_sql": "WITH delivery_classes AS (SELECT CASE WHEN o.order_delivered_customer_date::date < o.order_estimated_delivery_date::date THEN '提前' WHEN o.order_delivered_customer_date::date = o.order_estimated_delivery_date::date THEN '准时' ELSE '晚到' END AS delivery_class FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.customer_unique_id = '8d50f5eadf50201ccdcedfb9e2ac8455' AND o.order_purchase_timestamp >= TIMESTAMP '2017-01-01' AND o.order_purchase_timestamp < TIMESTAMP '2019-01-01' AND o.order_delivered_customer_date IS NOT NULL AND o.order_estimated_delivery_date IS NOT NULL) SELECT delivery_class, COUNT(*) AS order_count FROM delivery_classes GROUP BY delivery_class ORDER BY CASE delivery_class WHEN '提前' THEN 1 WHEN '准时' THEN 2 ELSE 3 END;",
     "tables": [
       "orders",

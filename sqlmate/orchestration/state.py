@@ -8,7 +8,7 @@ checkpointer 只认可序列化数据；``ClarifyResult.to_dict()`` 不含执行
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from typing import Any, TypedDict
 
 from sqlmate.agent.clarify.detect import Candidate, DetectionResult, DivergentPair
@@ -19,6 +19,7 @@ from sqlmate.agent.clarify.protocol import (
     parse_question,
 )
 from sqlmate.agent.state import AgentPhase
+from sqlmate.agent.planning import PlanningUsage
 from sqlmate.execution.sandbox import SandboxResult
 
 
@@ -31,6 +32,7 @@ class GraphState(TypedDict, total=False):
     max_turns: int
     statement_timeout_ms: int | None
     max_rows: int | None
+    planning_limits: dict[str, Any] | None
     first: dict[str, Any]
     result: dict[str, Any] | None
 
@@ -57,6 +59,8 @@ def decode_execution(payload: dict[str, Any] | None) -> SandboxResult | None:
 def encode_turn(turn: ClarifyTurn) -> dict[str, Any]:
     payload = turn.to_dict()
     payload["execution"] = encode_execution(turn.execution)
+    if turn.planning is not None:
+        payload["planning"] = turn.planning
     return payload
 
 
@@ -74,6 +78,7 @@ def decode_turn(payload: dict[str, Any]) -> ClarifyTurn:
         tokens=payload["tokens"],
         execution=decode_execution(payload.get("execution")),
         knowledge=payload.get("knowledge"),
+        planning=payload.get("planning"),
     )
 
 
@@ -160,6 +165,7 @@ def encode_first(first: FirstTurn, *, phases: tuple[AgentPhase, ...]) -> dict[st
         "question": encode_question(first.question),
         "result": encode_result(first.result) if first.result is not None else None,
         "phases": [phase.value for phase in phases],
+        **({"planning_usage": asdict(first.planning_usage)} if first.planning_usage is not None else {}),
     }
 
 
@@ -170,4 +176,5 @@ def decode_first(payload: dict[str, Any]) -> FirstTurn:
         turn=decode_turn(payload["turn"]),
         question=decode_question(payload["question"]),
         result=decode_result(result) if result is not None else None,
+        planning_usage=PlanningUsage(**payload["planning_usage"]) if "planning_usage" in payload else None,
     )

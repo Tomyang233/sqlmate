@@ -21,6 +21,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
+from sqlmate.agent.planning import PlanningLimits
 from sqlmate.agent.clarify.loop import ClarifyResult, FirstTurn
 from sqlmate.agent.clarify.protocol import ClarificationQuestion
 from sqlmate.agent.knowledge_context import KnowledgeLookup
@@ -88,6 +89,7 @@ class GraphOutcome:
     result: ClarifyResult | None
     first: FirstTurn | None
     pending: PendingClarification | None
+    planning: bool = False
 
 
 def graph_enabled(settings: Settings) -> bool:
@@ -114,6 +116,7 @@ def run_question(
             "question": question,
             "customer_unique_id": customer_unique_id,
             "business_semantics": True,
+            "planning_limits": PlanningLimits.from_settings(settings).model_dump() if settings.planning_enabled else None,
             "statement_timeout_ms": settings.web_sandbox_timeout_ms,
             "max_rows": settings.web_sandbox_max_rows,
         }
@@ -209,7 +212,9 @@ def _outcome(graph: Any, config: RunnableConfig) -> GraphOutcome:
         )
     if result is None:
         raise RuntimeError("图调用结束但缺少终态结果")
-    return GraphOutcome(result=result, first=first, pending=None)
+    return GraphOutcome(
+        result=result, first=first, pending=None, planning=values.get("planning_limits") is not None,
+    )
 
 
 def _interrupt_question(snapshot: Any) -> ClarificationQuestion:

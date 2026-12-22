@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..execution.sandbox import SandboxResult
+from ..agent.planning_trace import trace_sql
 from .adjudication.attribution import Attribution
 from .artifacts import SCHEMA_VERSION, result_hash
 from .dataset.dataset import EvalSample
@@ -23,6 +24,7 @@ def build_attempt(
     tokens: dict[str, int] | None = None,
     attribution: Attribution | None = None,
     knowledge: dict[str, Any] | None = None,
+    planning: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     executed = pred is not None and pred.ok
     result_digest = ""
@@ -36,7 +38,8 @@ def build_attempt(
     return {
         "attempt": attempt_no,
         **({"knowledge": knowledge} if knowledge is not None else {}),
-        "sql": sql,
+        **({"planning": planning} if planning is not None else {}),
+        "sql": trace_sql(sql) if planning is not None else sql,
         "raw_output": raw_output[:MAX_RAW_CHARS],
         "raw_truncated": len(raw_output) > MAX_RAW_CHARS,
         "execution_ok": executed,

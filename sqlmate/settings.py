@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     embedding_model_version: str | None = None
     sqlmate_knowledge_dsn: SecretStr | None = None
     knowledge_enabled: bool = False  # 在线入口开关，评测使用 --stage v2-rag
+
+    # ---------- 在线规划 ----------
+    planning_enabled: bool = False
+    planning_max_steps: int = Field(default=10, ge=1)
+    planning_max_tool_calls: int = Field(default=8, ge=1)
+    planning_max_tokens: int = Field(default=48_000, ge=1)
+    planning_timeout_s: float = Field(default=45.0, gt=0, allow_inf_nan=False)
 
     # ---------- 评测产物 ----------
     artifacts_dir: Path = PROJECT_ROOT / "artifacts" / "runs"

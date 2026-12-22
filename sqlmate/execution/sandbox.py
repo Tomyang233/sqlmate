@@ -83,6 +83,8 @@ class SandboxResult:
     error_code: str | None = None
     error_message: str | None = None
 
+    column_type_oids: list[int] = field(default_factory=list)
+
     def to_dict(self) -> dict[str, Any]:
         """返回可直接序列化的结构（行转 list）。"""
         return {
@@ -144,6 +146,8 @@ def execute_sql(
     dsn: str | None = None,
     max_rows: int = DEFAULT_MAX_ROWS,
     statement_timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    *,
+    deadline: float | None = None,
 ) -> SandboxResult:
     """在只读沙箱中执行一条 SQL。"""
     sql = (sql or "").strip()
@@ -177,7 +181,18 @@ def execute_sql(
 
     started = time.perf_counter()
     try:
-        with get_pool(dsn).connection() as conn:
+        pool = get_pool(dsn)
+        acquire: dict[str, float] = {}
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return _error("timeout", "执行预算已耗尽")
+            acquire["timeout"] = min(pool.timeout, remaining)
+        with pool.connection(**acquire) as conn:
+            if deadline is not None:
+                statement_timeout_ms = min(statement_timeout_ms, int((deadline - time.monotonic()) * 1000))
+                if statement_timeout_ms <= 0:
+                    return _error("timeout", "执行预算已耗尽")
             with conn.cursor() as cur:
                 # 语句超时逐次设置，避免池里连接复用后残留上一次的取值
                 cur.execute(
@@ -186,10 +201,14 @@ def execute_sql(
                 )
                 # SQL 由内部解析与白名单校验后拼接，不是外部输入
                 cur.execute(cast(LiteralString, executable_sql))
-                columns = [desc.name for desc in (cur.description or [])]
+                description = cur.description or ()
+                columns = [desc.name for desc in description]
+                column_type_oids = [desc.type_code for desc in description]
                 fetched = cur.fetchall()
     except PoolTimeout as exc:
         elapsed = (time.perf_counter() - started) * 1000
+        if deadline is not None and time.monotonic() >= deadline:
+            return _error("timeout", "执行预算已耗尽", elapsed)
         return _error("connection_error", f"连接池等待超时: {exc}", elapsed)
     except psycopg.Error as exc:
         elapsed = (time.perf_counter() - started) * 1000
@@ -205,6 +224,7 @@ def execute_sql(
     return SandboxResult(
         ok=True,
         columns=columns,
+        column_type_oids=column_type_oids,
         rows=rows,
         row_count=len(rows),
         truncated=truncated,

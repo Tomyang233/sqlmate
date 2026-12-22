@@ -32,3 +32,21 @@ def test_evaluation_and_agent_never_import_graph_orchestration() -> None:
                 if module.startswith(FORBIDDEN):
                     offenders.append(f"{path.relative_to(SQLMATE_DIR)}: {module}")
     assert offenders == []
+
+
+def test_planning_runtime_has_no_evaluation_inputs() -> None:
+    runtime_paths = [
+        SQLMATE_DIR / "agent/planning.py",
+        SQLMATE_DIR / "agent/planning_tools.py",
+        SQLMATE_DIR / "orchestration/graph.py",
+    ]
+    for path in runtime_paths:
+        assert all("evaluation" not in module.split(".") for module in _imports(path))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        forbidden = {"gold_sql", "gold", "ex", "sample_label", "intent_gold"}
+        arguments = {node.arg.lower() for node in ast.walk(tree) if isinstance(node, ast.arg)}
+        text_fields = {
+            node.value.lower() for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        }
+        assert not forbidden & (arguments | text_fields), path

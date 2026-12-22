@@ -31,6 +31,7 @@ from collections.abc import (
     Iterator,
 )
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -46,10 +47,13 @@ from sqlmate.agent.clarify.loop import (
     AnswerCallback,
     ClarifyResult,
     FirstTurn,
+    continue_after_choice,
     run_clarification,
+    run_first_turn,
 )
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, build_question
-from sqlmate.agent.state import AgentPhase
+from sqlmate.agent.state import AgentPhase, AgentState
+from sqlmate.agent.planning import PlanningLimits
 from sqlmate.execution.snapshot import SnapshotProbeError, probe_snapshot
 from sqlmate.observability import (
     ObservabilityMiddleware,
@@ -278,7 +282,9 @@ def _model_name(role: str) -> str:
         return "unconfigured"
 
 
-def _record_result_metrics(result: ClarifyResult, *, count_detection: bool) -> None:
+def _record_result_metrics(
+    result: ClarifyResult, *, count_detection: bool, skip_first: bool = False,
+) -> None:
     """把澄清轮次、错误码与分角色 token 记到请求上下文，由中间件统一落盘。
 
     ``count_detection`` 只在检测发生的那次请求为 True（内存实现的首问、图实现的
@@ -288,7 +294,8 @@ def _record_result_metrics(result: ClarifyResult, *, count_detection: bool) -> N
     final_turn = result.turns[result.final_turn - 1] if result.turns else None
     if final_turn is not None:
         note_error_code(final_turn.error_code)
-    for turn in result.turns:
+    charged_turns = result.turns[1:] if skip_first else result.turns
+    for turn in charged_turns:
         record_llm_usage(
             role="sql",
             model=_model_name("sql"),
@@ -560,21 +567,21 @@ def _graph_ask_events(
         if pending is None:
             yield from _stream_error(session_id, RuntimeError("澄清载荷缺失"))
             return
-        yield sse_event(SSE_CLARIFICATION, {"session_id": session_id, **pending.to_dict()})
-        yield sse_event(
-            SSE_DONE,
-            {
-                "session_id": session_id,
-                "final_turn": 1,
-                "terminated_reason": "pending_clarification",
-                "needs_clarification": True,
-            },
-        )
+        yield from _pending_events(session_id, pending)
         return
 
     _consume_tokens(ip, _result_tokens(outcome.result))
     _record_result_metrics(outcome.result, count_detection=True)
     yield from _result_events(session_id, outcome.result, pending=None)
+
+
+def _pending_events(session_id: str, pending: PendingClarification) -> Iterator[str]:
+    yield sse_event(SSE_CLARIFICATION, {"session_id": session_id, **pending.to_dict()})
+    yield sse_event(
+        SSE_DONE,
+        {"session_id": session_id, "final_turn": 1,
+         "terminated_reason": "pending_clarification", "needs_clarification": True},
+    )
 
 
 def _graph_answer_events(
@@ -596,9 +603,10 @@ def _graph_answer_events(
         yield from _stream_error(session_id, box.get("error"))
         return
 
-    _consume_tokens(ip, _result_tokens(outcome.result))
+    charged = outcome.result.turns[1:] if outcome.planning else outcome.result.turns
+    _consume_tokens(ip, sum((turn.tokens or {}).get("total_tokens", 0) for turn in charged))
     # 检测成本已在首问请求计入，续跑不重复计数。
-    _record_result_metrics(outcome.result, count_detection=False)
+    _record_result_metrics(outcome.result, count_detection=False, skip_first=outcome.planning)
     yield from _result_events(session_id, outcome.result, pending=None)
 
 
@@ -627,6 +635,10 @@ def _ask_events(session: Session, ip: str) -> Iterator[str]:
         {"session_id": session.session_id, "created_at": session.created_at},
     )
 
+    if settings.planning_enabled:
+        yield from _memory_planning_events(session, PlanningLimits.from_settings(settings), ip)
+        return
+
     def answer_callback(_: ClarificationQuestion) -> str | None:
         # 首问请求没有用户作答，始终弃权；作答只从 /api/answer 进入。
         return None
@@ -653,6 +665,12 @@ def _answer_events(
         {"session_id": session.session_id, "created_at": session.created_at},
     )
 
+    if pending.first is not None and pending.planning_limits is not None:
+        yield from _memory_planning_events(
+            session, pending.planning_limits, ip, first=pending.first, option_id=option_id,
+        )
+        return
+
     def answer_callback(question: ClarificationQuestion) -> str | None:
         return option_id if question.slot == pending.slot else None
 
@@ -665,6 +683,55 @@ def _answer_events(
         allow_clarification=False,
         ip=ip,
     )
+
+
+def _memory_planning_events(
+    session: Session,
+    limits: PlanningLimits,
+    ip: str,
+    *,
+    first: FirstTurn | None = None,
+    option_id: str | None = None,
+) -> Iterator[str]:
+    question = session.question or ""
+    kwargs = {
+        "customer_unique_id": session.customer_unique_id,
+        "statement_timeout_ms": settings.web_sandbox_timeout_ms,
+        "max_rows": settings.web_sandbox_max_rows,
+        "planning_limits": limits,
+        "knowledge_lookup": KnowledgeLookup(settings) if settings.knowledge_enabled else None,
+    }
+
+    def worker(on_phase: Callable[[AgentPhase], None]) -> FirstTurn | ClarifyResult:
+        if first is None:
+            return run_first_turn(question, on_phase=on_phase, **kwargs)
+        return continue_after_choice(
+            question, first, option_id, state=AgentState(on_transition=on_phase), **kwargs,
+        )
+
+    box = yield from _stream_phases(session.session_id, worker)
+    outcome = box.get("value")
+    if isinstance(outcome, FirstTurn) and outcome.question is not None:
+        _record_first_metrics(outcome)
+        _consume_tokens(ip, _first_tokens(outcome))
+        pending = replace(
+            PendingClarification.from_question(outcome.question, outcome.detection),
+            first=outcome, planning_limits=limits,
+        )
+        store.set_pending(session, pending)
+        yield from _pending_events(session.session_id, pending)
+        return
+
+    result = outcome.result if isinstance(outcome, FirstTurn) else outcome
+    if not isinstance(result, ClarifyResult):
+        yield from _stream_error(session.session_id, box.get("error"))
+        return
+    _record_result_metrics(result, count_detection=first is None, skip_first=first is not None)
+    charged = result.turns if first is None else result.turns[1:]
+    _consume_tokens(ip, sum((turn.tokens or {}).get("total_tokens", 0) for turn in charged))
+    store.add_history(session, result.to_dict())
+    store.set_pending(session, None)
+    yield from _result_events(session.session_id, result, pending=None)
 
 
 def _run_events(

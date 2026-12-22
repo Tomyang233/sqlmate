@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "dataset": "data/eval/planning-challenge-v1.json",
+  "sha256": "79461f2e691ddb1e4c28d2bd2a258005c673387f0788e5d7db917bbe0753f99b",
+  "content_sha256": "e12b6455d45de3805c55b8c0104beb0d6a3cdd7aa85a225e27de656c56041ef7",
+  "sample_ids": [
+    "edge_101",
+    "edge_102",
+    "edge_103",
+    "edge_104",
+    "edge_105",
+    "edge_106"
+  ],
+  "expected_count": 6,
+  "gold_validation": "required_before_both_arms",
+  "eligibility": "new items; exclude dev, smoke and sealed test; no tuning or few-shot",
+  "gate": {
+    "execution_net_gain_min": 1,
+    "overall_ex_non_decrease": true,
+    "execution_ci": "paired bootstrap, 95%, seed 42",
+    "ceiling": "if control executes every item, report non-regression only",
+    "claim": "exploratory; sample size below 10"
+  }
+}

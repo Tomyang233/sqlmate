@@ -1,0 +1,148 @@
+[
+  {
+    "id": "edge_101",
+    "question": "统计每个州有多少名卖家从未有过商品明细，只显示至少有一名这类卖家的州。",
+    "gold_sql": "SELECT s.seller_state, COUNT(*) AS sellers_without_items FROM sellers s WHERE NOT EXISTS (SELECT 1 FROM order_items i WHERE i.seller_id = s.seller_id) GROUP BY s.seller_state",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "order_items",
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "subquery"
+    ],
+    "expected_error": "syntax_error",
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "按卖家计，仅排除有商品明细的卖家"
+      }
+    ]
+  },
+  {
+    "id": "edge_102",
+    "question": "在同一州内找出所有产品净重严格高于该州商品明细加权平均重量的商品明细，返回各州符合条件的明细数。州按卖家所在地，缺重量的明细排除。",
+    "gold_sql": "WITH weighed AS (SELECT s.seller_state, p.product_weight_g, AVG(p.product_weight_g) OVER (PARTITION BY s.seller_state) AS state_avg FROM order_items i JOIN products p ON p.product_id=i.product_id JOIN sellers s ON s.seller_id=i.seller_id WHERE p.product_weight_g IS NOT NULL) SELECT seller_state, COUNT(*) AS item_count FROM weighed WHERE product_weight_g > state_avg GROUP BY seller_state",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "order_items",
+      "products",
+      "sellers"
+    ],
+    "operators": [
+      "avg",
+      "count",
+      "group_by",
+      "join",
+      "null_handling",
+      "subquery"
+    ],
+    "expected_error": "grouping_error",
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "分母和计数均按商品明细，加权来自同一商品的多条明细"
+      }
+    ]
+  },
+  {
+    "id": "edge_103",
+    "question": "找出同时使用 boleto 和 credit_card 两种支付方式的订单，按是否还有第三种支付方式统计订单数。",
+    "gold_sql": "WITH matched AS (SELECT order_id, COUNT(DISTINCT payment_type) AS type_count FROM order_payments GROUP BY order_id HAVING COUNT(*) FILTER (WHERE payment_type='boleto') > 0 AND COUNT(*) FILTER (WHERE payment_type='credit_card') > 0) SELECT type_count > 2 AS has_other_type, COUNT(*) AS order_count FROM matched GROUP BY type_count > 2",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "order_payments"
+    ],
+    "operators": [
+      "count",
+      "distinct",
+      "group_by",
+      "having",
+      "subquery"
+    ],
+    "expected_error": "grouping_error",
+    "semantics": [
+      {
+        "dimension": "row_grain",
+        "assumption": "先按订单聚合支付方式，再统计订单数"
+      }
+    ]
+  },
+  {
+    "id": "edge_104",
+    "question": "每个英文商品品类中，列出重量第二高的所有商品，按不同重量排名；忽略缺重量及无法映射到英文品类的商品。",
+    "gold_sql": "WITH ranked AS (SELECT p.product_id, t.product_category_name_english, p.product_weight_g, DENSE_RANK() OVER (PARTITION BY t.product_category_name_english ORDER BY p.product_weight_g DESC) AS weight_rank FROM products p JOIN product_category_translation t ON t.product_category_name=p.product_category_name WHERE p.product_weight_g IS NOT NULL AND t.product_category_name_english IS NOT NULL) SELECT product_category_name_english, product_id, product_weight_g FROM ranked WHERE weight_rank=2",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "product_category_translation",
+      "products"
+    ],
+    "operators": [
+      "join",
+      "null_handling",
+      "subquery"
+    ],
+    "expected_error": "column_not_found",
+    "semantics": [
+      {
+        "dimension": "null_policy",
+        "assumption": "排除缺重量和缺英文品类，第二个不同重量保留全部并列"
+      }
+    ]
+  },
+  {
+    "id": "edge_105",
+    "question": "对每个卖家州，统计发货截止时刻早于订单审核通过时刻的商品明细数。仅保留时间都存在的明细。",
+    "gold_sql": "SELECT s.seller_state, COUNT(*) AS item_count FROM order_items i JOIN orders o ON o.order_id=i.order_id JOIN sellers s ON s.seller_id=i.seller_id WHERE i.shipping_limit_date IS NOT NULL AND o.order_approved_at IS NOT NULL AND i.shipping_limit_date < o.order_approved_at GROUP BY s.seller_state",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "order_items",
+      "orders",
+      "sellers"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join",
+      "null_handling",
+      "time_filter"
+    ],
+    "expected_error": "ambiguous_column",
+    "semantics": [
+      {
+        "dimension": "time_basis",
+        "assumption": "比较截止和审核的完整时间戳，使用严格小于"
+      }
+    ]
+  },
+  {
+    "id": "edge_106",
+    "question": "统计有订单的每个客户州中，已取消订单占该州所有订单的比例，返回 0 到 1 的小数。",
+    "gold_sql": "SELECT c.customer_state, COUNT(*) FILTER (WHERE o.order_status='canceled')::numeric / COUNT(*) AS canceled_ratio FROM orders o JOIN customers c ON c.customer_id=o.customer_id GROUP BY c.customer_state",
+    "category": "edge",
+    "difficulty": "hard",
+    "tables": [
+      "customers",
+      "orders"
+    ],
+    "operators": [
+      "count",
+      "group_by",
+      "join"
+    ],
+    "expected_error": "grouping_error",
+    "semantics": [
+      {
+        "dimension": "order_status",
+        "assumption": "分母包含该州所有状态的订单，分子只含 canceled"
+      }
+    ]
+  }
+]
