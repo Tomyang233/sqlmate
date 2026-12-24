@@ -104,10 +104,18 @@ docker compose up -d
 - checkpointer 建表脚本为 `db/init/07_session_state.sql`：独立 schema `session_state`，
   表结构对应 `langgraph-checkpoint-postgres` 3.2.x 的 MIGRATIONS v0..v9 并登记版本，
   运行时只校验版本、不建表；升级该依赖必须同步核对迁移并更新脚本。
-- 会话账号固定为 `olist_session`：仅 `GRANT USAGE ON SCHEMA session_state` 与该 schema
-  下四张表的 SELECT/INSERT/UPDATE/DELETE，不得访问 `public` 业务表与 `rate_counters`；
-  占位密码与 `olist_ro` 同规则，重建数据卷后需同步为 `.env` 中 `SESSION_DSN` 的密码
-  （见 [D20](decisions/d20.md)）。
+- 会话账号固定为 `olist_session`，仅能使用 `session_state` 与获授权的会话表。四张 checkpointer 表及
+  `demo_sessions` 可读写和删除，偏好表可读、插入和更新。`public` 业务表与 `rate_counters` 独立授权。
+  占位密码与 `olist_ro` 同规则，重建数据卷后需同步为 `.env` 中 `SESSION_DSN` 的密码。
+  见 [D20](decisions/d20.md)。
+- [09_session_preferences.sql](../db/init/09_session_preferences.sql) 创建 `session_state.memory_preferences`。
+  新数据卷自动执行。已有数据卷由维护者在 `07_session_state.sql` 已生效后幂等应用 `09`，无需重建数据卷。
+- [10_demo_sessions.sql](../db/init/10_demo_sessions.sql) 创建 D22 Web 受控演示的会话表，保存归属、模板和当前交互。
+  偏好迁移独立于 LangGraph 的 `checkpoint_migrations`。
+  实跑验证使用 [隔离迁移验证库](../db/migration-test/README.md)：独立 compose project `sqlmate-mig-test`、
+  端口 `127.0.0.1:55432`、独立数据卷，只装载 `01/04/05/07/09/10` 初始化脚本（不导入全量 CSV），
+  与主库 `sqlmate-pg` 完全隔离，用于验证重复应用、`olist_session` 角色权限与偏好生命周期。
+  凭据按 [D20](decisions/d20.md) 只存 `db/migration-test/.env`（gitignore、0600）。
 - `SESSION_DSN` 必须带 `options=-csearch_path=session_state`（LangGraph 用未限定表名），
   留空则在线入口保持进程内存会话；`SESSION_TTL_S` 默认 7200 秒。
 - 过期清理：`prune_expired_sessions` 以每个 thread 最新 checkpoint 的 `ts` 判定，整线程删除

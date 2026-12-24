@@ -19,7 +19,7 @@ from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.generate import Generation
 from sqlmate.execution.sandbox import SandboxResult
 from sqlmate.web import app as app_module
-from sqlmate.web import session_graph as graph_module
+from sqlmate.web.sessions import session_graph as graph_module
 
 
 class _Kernel:

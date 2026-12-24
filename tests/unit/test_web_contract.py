@@ -6,7 +6,8 @@ import ast
 import re
 from pathlib import Path
 
-from sqlmate.web import contract, session_graph
+from sqlmate.web import contract
+from sqlmate.web.sessions import session_graph
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "architecture" / "api-contract.md"
 APP = Path(contract.__file__).with_name("app.py")

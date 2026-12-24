@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "bindings": [
+    {
+      "account": "demo_01",
+      "customer_unique_id": "8d50f5eadf50201ccdcedfb9e2ac8455",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_02",
+      "customer_unique_id": "3e43e6105506432c953e165fb2acf44c",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_03",
+      "customer_unique_id": "6469f99c1f9dfae7733b25662e7f1782",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_04",
+      "customer_unique_id": "63cfc61cee11cbe306bff5857d00bfe4",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_05",
+      "customer_unique_id": "dc813062e0fc23409cd255f7f53c7074",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_06",
+      "customer_unique_id": "56c8638e7c058b98aae6d74d2dd6ea23",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_07",
+      "customer_unique_id": "083ca1aa470c280236380973a48f77c6",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_08",
+      "customer_unique_id": "46450c74a0d8c5ca9395da1daac6c120",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_09",
+      "customer_unique_id": "69f2934ad8b50cc05587a94cc7d68fc9",
+      "binding_version": 1,
+      "enabled": true
+    },
+    {
+      "account": "demo_10",
+      "customer_unique_id": "41d57ab847e5ccbe403f46b07ee577d6",
+      "binding_version": 1,
+      "enabled": true
+    }
+  ]
+}

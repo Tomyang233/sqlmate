@@ -9,7 +9,7 @@ from decimal import Decimal
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.clarify.protocol import build_question
 from sqlmate.execution.sandbox import SandboxResult
-from sqlmate.web.session import PendingClarification, SessionStore
+from sqlmate.web.sessions.session import PendingClarification, SessionStore
 from sqlmate.web.stream import result_payload, sse_comment, sse_event
 
 

@@ -130,6 +130,12 @@ class Settings(BaseSettings):
     session_dsn: str | None = None
     # 会话过期：某 thread 最新 checkpoint 早于该时长即整线程清理（与内存版 TTL 一致）。
     session_ttl_s: int = 2 * 60 * 60
+    # D22 受控演示使用固定查询模板及 PostgreSQL 会话，需要独立签名密钥。
+    web_d22_enabled: bool = False
+    web_d22_memory_enabled: bool = False
+    web_d22_signing_key: SecretStr = SecretStr("")
+    web_d22_bindings_path: Path = PROJECT_ROOT / "deploy/demo_customer_bindings.json"
+    web_d22_customer_pool_path: Path = PROJECT_ROOT / "data/eval/demo_customers.json"
 
     # ---------- 可观测性（阶段 7.2） ----------
     # environment / release 同时写入日志、Sentry 与看板，便于区分本地与部署。

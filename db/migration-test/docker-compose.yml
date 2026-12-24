@@ -1,0 +1,41 @@
+# 隔离的偏好迁移验证库（v2.3.1 / 09_session_preferences.sql）。
+# 与 db/docker-compose.yml 的主库完全独立：不同 project、容器、端口、数据卷，
+# 主库 127.0.0.1:5432 不受影响。仅绑定本机回环，公网不可达。
+#
+# 只装载与「角色权限 + 会话状态 + 偏好」相关的初始化脚本，不导入全量 155 万行，
+# 因此空卷启动只需数秒；脚本与 db/init/ 保持同一份来源，不复制 SQL。
+# 用法与验证清单见 README.md；真实口令只放本目录 .env（已 gitignore），不入库。
+name: sqlmate-mig-test
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sqlmate-mig-test-pg
+    environment:
+      POSTGRES_DB: olist
+      POSTGRES_USER: olist
+      # 占位符遵循 D20；真实口令只进本目录 .env 的 MIG_TEST_PG_PASSWORD
+      POSTGRES_PASSWORD: ${MIG_TEST_PG_PASSWORD:-CHANGE_ME_MIG_TEST_PG}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${MIG_TEST_PG_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../init/04_roles.sql:/docker-entrypoint-initdb.d/04_roles.sql:ro
+      - ../init/05_rate_limit.sql:/docker-entrypoint-initdb.d/05_rate_limit.sql:ro
+      - ../init/07_session_state.sql:/docker-entrypoint-initdb.d/07_session_state.sql:ro
+      - ../init/09_session_preferences.sql:/docker-entrypoint-initdb.d/09_session_preferences.sql:ro
+      - ../init/10_demo_sessions.sql:/docker-entrypoint-initdb.d/10_demo_sessions.sql:ro
+    healthcheck:
+      # 初始化脚本运行时 PostgreSQL 只监听 Unix socket。等正式实例接受 TCP。
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "olist", "-d", "olist"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: "1.0"
+
+volumes:
+  pgdata:

@@ -3,7 +3,7 @@
 ``/api/ask`` 在 ``clarify`` 节点的 ``interrupt`` 处挂起，``/api/answer`` 以
 ``Command(resume=option_id)`` 恢复；检测与首轮生成的结论来自 PG checkpointer，
 恢复时不重跑、不重复计费。未配置 ``SESSION_DSN`` 时在线入口仍走
-``sqlmate.web.session.SessionStore`` 内存实现，两条路径共享同一套 SSE 契约，
+``SessionStore`` 内存实现，两条路径共享同一套 SSE 契约，
 便于做双实现 A/B。
 
 本模块只服务在线会话；评测 ``runner`` 不经过这里（见 ``tests/unit/test_orchestration_boundaries.py``）。
@@ -33,13 +33,14 @@ from sqlmate.orchestration.graph import PhaseHook, build_graph, phase_listener
 from sqlmate.orchestration.state import decode_first, decode_question, decode_result
 from sqlmate.settings import Settings
 
-from .contract import (
+from ..contract import (
     ERR_INVALID_OPTION,
     ERR_NO_PENDING_CLARIFICATION,
     ERR_SESSION_GRAPH,
     ERR_SESSION_NOT_FOUND,
     ERR_SLOT_MISMATCH,
 )
+from ..demo.demo_session_store import PostgresDemoSessions
 from .session import PendingClarification
 
 logger = logging.getLogger("sqlmate.web")
@@ -164,7 +165,10 @@ def prune_sessions_if_due(settings: Settings, *, now: float | None = None) -> in
             return 0
         _last_prune_at = current
     try:
-        removed = prune_expired_sessions(dsn, settings.session_ttl_s)
+        removed = (
+            PostgresDemoSessions(dsn, settings.session_ttl_s).prune() if settings.web_d22_enabled
+            else prune_expired_sessions(dsn, settings.session_ttl_s)
+        )
     except Exception:
         logger.warning("session prune failed", exc_info=True)
         return 0

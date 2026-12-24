@@ -1,6 +1,6 @@
 # 当前状态
 
-> 更新于 2026-12-22。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-24。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
 
 ## 当前事项
 
@@ -17,6 +17,24 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 ## 下一步
 
 从 [v2.2 归档](history/v2_2.md#交接)与 [v2 计划](v2-plan.md)接续。暂缓 clear_097 与 dev 140 全量复跑，保留原验收结论。若重新评估 Planning，先确定当前版本的冻结验收口径；test 保持封存。
+
+v2.3.1 已接入 [D22 Web 和 PostgreSQL 会话](architecture/memory-preferences.md#web-演示接入)，由 `WEB_D22_ENABLED` 启用。只开放「近一月热销商品」与「本人订单」，敏感查询默认拒绝。[宿主机隔离 PostgreSQL 验收](history/stage_8.md#v231-web-与会话接入)已通过，覆盖 `10` 重复迁移、会话恢复、并发作答、跨用户隔离、撤销、偏好归属和两条模板的实际返回行与列。
+
+[Web 偏好删除专项](../db/migration-test/README.md#web-偏好删除专项)已由维护者确认通过。删除后键不可见，旧待确认项返回 `404`，重放后键仍不可见。
+
+v2.3.2 已接入 [D22 本人订单的默认时间范围与澄清选项排序](architecture/memory-preferences.md#默认值与选项顺序)。`WEB_D22_MEMORY_ENABLED` 默认关闭。偏好读取设有 2 秒连接超时和 1 秒语句超时。48 项相关离线测试通过，覆盖跨会话采用、显式口径优先、必答澄清、关闭、缺失、失效及读取错误回退，以及删除后在新旧会话回退。
+
+维护者已确认 [v2.3.2 Web 回退宿主机验收](history/stage_8.md#v232-web-回退验收)通过。完整 D22 Web 脚本在隔离 PostgreSQL 核对了 Memory 关闭、偏好缺失或不适用、偏好表锁超时、解锁后恢复，以及删除后新旧会话的澄清选项、默认项和实际订单返回行。
+
+维护者回传 [D22 Web 补充验收](history/stage_8.md#v231-与-v232-web-补充验收)通过结果。v2.3.1 的跨会话偏好确认与拒绝、跨用户与匿名隔离、绑定冲突及撤销改绑验收门已勾选。v2.3.2 的默认值采纳、显式口径优先、必答澄清和查询范围隔离已通过。[常用客户隔离模板](architecture/memory-preferences.md#常用客户隔离验收)已实现，单测覆盖默认采纳、排序、显式选择、撤权、删除、读失败及全局跳过。扩展回归 925 项通过、28 项跳过，该轮排除了 CLI 和六个包含 TestClient 的模块。维护者已回传 [常用客户偏好宿主机隔离 PostgreSQL 验收](history/stage_8.md#v232-常用客户偏好隔离验收)通过结果，实际订单行和偏好表锁回退已核对，v2.3.2 常用客户偏好验收门已勾选。
+
+v2.3.3 已完成 [Memory 轨迹与离线复核](architecture/memory-preferences.md#轨迹记录与离线复核)。开关两种状态各复核 10 条合成轨迹，验证直接采纳、作答覆盖、未命中、读失败回退及待澄清终态。116 项相关测试通过，包括依赖边界、旧产物续跑与现有 EX、澄清汇总。扩展回归 919 项通过、28 项跳过，该轮排除了 CLI 模块和六个包含 TestClient 的模块。全量测试在 TestClient 用例出现阻塞。常规 smoke 因业务库不可达且缺少模型凭据未完成。
+
+v2.3.4 已完成 [dev 10 对跨会话 Memory 正式双臂验收](evaluations/memory-pair.md#正式-postgresql-结果)。维护者在宿主机隔离 PostgreSQL 完成评测，逐题产物离线复核通过。可复用组平均澄清轮次 1.0 → 0.0，全体 0.9 → 0.7，误追问 2/3 → 0/3，双臂终态 EX 均为 10/10。开启臂命中 3 题、采纳 2 题，作答覆盖 1 题。验收门已勾选，Memory 保持默认关闭。见 [阶段 8 配对记录](history/stage_8.md#v234-跨会话-memory-配对评测)。
+
+v2.3.4 配对评测和隔离执行入口的 testteeth 增量变异检查检出 283/285 个变异体，两个存活变异在冻结配对契约下等价。配对回归 49 项通过。见 [增量变异复核](evaluations/memory-pair.md#增量变异复核)。
+
+Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md#分层与入口)归类。部署入口仍为 `sqlmate.web.app:app`。维护者回传搬迁后的完整 pytest 为 1000 项通过、28 项跳过、1 条告警，耗时 90.02 秒，包含此前沙箱未运行的 46 项 TestClient 用例。搬迁后的 D22 Web 隔离 PostgreSQL 复验也已通过。见 [Web 模块搬迁后复验](history/stage_8.md#web-模块搬迁后复验)。
 
 阶段 7 的验收记录见历史。真实部署卷的两张指标表写入仍待验证。若启用公网指标看板或错误上报，
 对应配置为 `WEB_METRICS_TOKEN`、后端 `SENTRY_DSN` 和前端 `VITE_SENTRY_DSN`。
@@ -86,7 +104,9 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 
 ## 历史与协议入口
 
-- v2 历史：[v2.1 RAG](history/v2_1.md) · [v2.2 Planning](history/v2_2.md)
+- v2.3 Memory 历史：[Web 回退验收](history/stage_8.md#v232-web-回退验收) · [Web 补充验收](history/stage_8.md#v231-与-v232-web-补充验收) · [Web 模块搬迁后复验](history/stage_8.md#web-模块搬迁后复验) · [常用客户偏好隔离验收](history/stage_8.md#v232-常用客户偏好隔离验收) · [跨会话配对评测](history/stage_8.md#v234-跨会话-memory-配对评测)
+
+- v2 历史：[v2.1 RAG](history/v2_1.md) · [v2.2 Planning](history/v2_2.md) · [v2.3.1 偏好迁移验证](history/stage_8.md#v231-偏好迁移验证) · [v2.3.1 接入前授权链验证](history/stage_8.md#v231-接入前授权链验证) · [v2.3.1 Web 与会话接入](history/stage_8.md#v231-web-与会话接入)
 
 - 历史：[阶段 0](history/stage_0.md) · [阶段 1](history/stage_1.md) ·
   [阶段 2](history/stage_2.md) · [阶段 3](history/stage_3.md) ·

@@ -28,7 +28,7 @@ from sqlmate.agent.clarify.protocol import (
 )
 from sqlmate.settings import get_settings
 
-from .explain import trace_sql
+from .presentation.explain import trace_sql
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 DEMO_LIMIT = 3

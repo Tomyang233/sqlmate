@@ -11,13 +11,19 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, TypeGuard
+from typing import TYPE_CHECKING, Any, Callable, Literal, TypeGuard
 
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.clarify.loop import FirstTurn
 from sqlmate.agent.planning import PlanningLimits
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
+
+if TYPE_CHECKING:
+    from ..demo.memory_preferences import PendingPreference
+    from ..demo.session_authorization import AuthorizedQuery
 
 DEFAULT_TTL_S = 2 * 60 * 60.0
 DEFAULT_MAX_SESSIONS = 100
@@ -33,7 +39,7 @@ class PendingClarification:
     检测结论在 checkpointer 里，``detection`` 为 None，只用于下发 SSE 载荷。
     """
 
-    slot: ClarificationSlot
+    slot: ClarificationSlot | Literal["customer"]
     question: str
     options: list[dict[str, Any]]
     default_option_id: str
@@ -73,6 +79,9 @@ class Session:
     customer_unique_id: str | None = None
     pending: PendingClarification | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+    authorized_query: AuthorizedQuery | None = None
+    interaction_id: str | None = None
+    pending_preference: PendingPreference | None = None
 
 
 class SessionStore:
@@ -91,7 +100,7 @@ class SessionStore:
         self._max_sessions = max_sessions
         self._max_history = max_history
         self._clock = clock
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._sessions: dict[str, Session] = {}
 
     def ensure(self, session_id: str | None = None) -> Session:
@@ -106,10 +115,10 @@ class SessionStore:
             new_id = (
                 session_id
                 if session_id is not None and valid_session_id(session_id)
-                else uuid.uuid4().hex[:12]
+                else uuid.uuid4().hex
             )
-            if new_id in self._sessions:
-                self._sessions.pop(new_id)
+            while new_id in self._sessions:
+                new_id = uuid.uuid4().hex
             if len(self._sessions) >= self._max_sessions:
                 oldest = min(self._sessions.values(), key=lambda item: item.last_active_at)
                 self._sessions.pop(oldest.session_id, None)
@@ -125,6 +134,17 @@ class SessionStore:
             if session is not None:
                 session.last_active_at = self._clock()
             return session
+
+    @contextmanager
+    def locked_session(self, session_id: str | None) -> Iterator[Session | None]:
+        """保持会话查找和授权后的变更原子化，查找本身不延长 TTL。"""
+        with self._lock:
+            self._prune_locked()
+            yield self._sessions.get(session_id) if session_id is not None else None
+
+    def touch(self, session: Session) -> None:
+        with self._lock:
+            session.last_active_at = self._clock()
 
     def count(self) -> int:
         with self._lock:

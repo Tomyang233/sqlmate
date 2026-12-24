@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict, cast
 
@@ -148,6 +149,7 @@ def execute_sql(
     statement_timeout_ms: int = DEFAULT_TIMEOUT_MS,
     *,
     deadline: float | None = None,
+    params: Mapping[str, Any] | None = None,
 ) -> SandboxResult:
     """在只读沙箱中执行一条 SQL。"""
     sql = (sql or "").strip()
@@ -200,7 +202,10 @@ def execute_sql(
                     (str(statement_timeout_ms),),
                 )
                 # SQL 由内部解析与白名单校验后拼接，不是外部输入
-                cur.execute(cast(LiteralString, executable_sql))
+                if params is None:
+                    cur.execute(cast(LiteralString, executable_sql))
+                else:
+                    cur.execute(cast(LiteralString, executable_sql), params)
                 description = cur.description or ()
                 columns = [desc.name for desc in description]
                 column_type_oids = [desc.type_code for desc in description]

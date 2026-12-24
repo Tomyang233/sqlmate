@@ -19,6 +19,7 @@ from sqlmate.execution.pool import get_pool
 from sqlmate.orchestration.checkpointer import probe_session_store
 from sqlmate.settings import Settings
 
+from .demo.demo_session_store import PostgresDemoSessions
 from .security import RateLimitStore
 
 logger = logging.getLogger("sqlmate.web")
@@ -85,10 +86,15 @@ def probe_artifacts(settings: Settings) -> ComponentHealth:
 def probe_session_graph(settings: Settings) -> ComponentHealth | None:
     """会话恢复库探针：读一张会话表验证连接与权限；未配置时不上报。"""
     if not settings.session_dsn:
+        if settings.web_d22_enabled:
+            return ComponentHealth(False, 0, "session_store_unavailable")
         return None
     started = time.perf_counter()
     try:
-        probe_session_store(settings.session_dsn)
+        if settings.web_d22_enabled:
+            PostgresDemoSessions(settings.session_dsn, settings.session_ttl_s).probe()
+        else:
+            probe_session_store(settings.session_dsn)
     except Exception:
         logger.warning("readiness: session store unavailable", exc_info=True)
         return ComponentHealth(False, _elapsed_ms(started), "session_store_unavailable")

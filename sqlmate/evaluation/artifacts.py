@@ -39,6 +39,7 @@ from sqlmate.agent.repair.protocol import (
 )
 from ..execution.sandbox import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_MS
 from ..execution.schema import render_schema
+from ..agent.memory_trace import memory_run_config
 from ..settings import PROJECT_ROOT, Settings, get_settings
 from .dataset.dataset import content_sha256
 from .dataset.dataset import EvalSample
@@ -339,6 +340,9 @@ class RunRecorder:
             if not meta_path.exists():
                 raise ValueError(f"{target} 缺少 run.json，无法续跑")
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            memory = meta.get("memory", {"enabled": False})
+            if memory != {"enabled": False} and memory != memory_run_config():
+                raise ValueError("Memory 开关或契约与 run.json 不一致，不能续跑")
             if meta.get("planning_pair_id") != planning_pair_id:
                 raise ValueError("规划配对计划与 run.json 不一致，不能续跑")
             if planning_pair_id is not None and meta.get("planning_pair_fast_model") != resolved_settings.model_for("fast"):
@@ -447,6 +451,7 @@ class RunRecorder:
             repair=repair,
             max_repairs=max_repairs,
         )
+        meta["memory"] = memory_run_config()
         meta["planning"] = planning
         if planning_pair_id is not None:
             meta["planning_pair_id"] = planning_pair_id

@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
-from sqlmate.web.charts import build_chart, parse_chart_type
+from sqlmate.web.presentation.charts import build_chart, parse_chart_type
 
 
 class _Model:

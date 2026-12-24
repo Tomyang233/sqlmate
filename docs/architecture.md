@@ -100,10 +100,20 @@ sqlmate/
 sqlmate/
 └── web/
     ├── app.py                 API 路由、CORS、SSE 事件与澄清续跑
-    ├── session.py             进程内会话（TTL、容量、待答澄清；未配置图入口时的降级实现）
-    ├── session_graph.py       图入口：thread_id 映射、interrupt / resume、结构化错误与清理节流
-    ├── charts.py              结果集 → 柱 / 折 / 饼 / 表（规则优先、LLM 兜底）
-    ├── explain.py             一句话结论与 SQL 表列溯源（确定性，不调模型）
+    ├── sessions/
+    │   ├── session.py         进程内会话（TTL、容量、待答澄清；未配置图入口时的降级实现）
+    │   └── session_graph.py   图入口：thread_id 映射、interrupt / resume、结构化错误与清理节流
+    ├── demo/
+    │   ├── demo_access.py     D22 Web 查询与偏好操作入口
+    │   ├── demo_identity.py   合成账号签名与版本化客户绑定
+    │   ├── session_authorization.py  会话归属和查询范围授权
+    │   ├── demo_reports.py    固定查询模板、默认值解析与澄清选项排序
+    │   ├── demo_session_store.py    PostgreSQL 演示会话与并发控制
+    │   ├── memory_access.py   进程内授权链验证入口
+    │   └── memory_preferences.py    偏好读写与确认规则
+    ├── presentation/
+    │   ├── charts.py          结果集 → 柱 / 折 / 饼 / 表（规则优先、LLM 兜底）
+    │   └── explain.py         一句话结论与 SQL 表列溯源（确定性，不调模型）
     ├── evidence.py            能力证据页聚合：只读 artifacts/runs/，含配对比较
     ├── security.py            限流 / 每日 token 预算：InMemory + PG 计数、IP 取数
     ├── health.py              存活 / 就绪探针：业务库、状态存储、会话恢复库与证据目录
@@ -188,8 +198,8 @@ deploy/docker-compose.prod.yml + deploy/nginx/sqlmate.conf.template
 flowchart LR
     UI["前端 #/chat"] -->|"POST /api/ask"| API["web/app.py<br/>限流 / 预算 / SSE"]
     API --> Gate{"配置 SESSION_DSN？"}
-    Gate -->|是| Graph["web/session_graph.py<br/>clarify 图 + PG checkpointer"]
-    Gate -->|否| Mem["web/session.py<br/>进程内 SessionStore"]
+    Gate -->|是| Graph["web/sessions/session_graph.py<br/>clarify 图 + PG checkpointer"]
+    Gate -->|否| Mem["web/sessions/session.py<br/>进程内 SessionStore"]
     Graph --> Detect["detect_ambiguity<br/>候选生成 → 沙箱 → 结果分歧"]
     Mem --> Detect
     Detect --> Retrieve["可选 RAG 检索<br/>命中注入知识，未命中或故障沿用 v1"]
@@ -225,7 +235,7 @@ flowchart LR
 |---|---|---|---|
 | `olist_ro` | 沙箱执行所有 SQL（含 gold） | 仅 `public` 业务表 SELECT，只读事务 + `statement_timeout` | `SQLMATE_DSN` |
 | `olist_state` | 限流计数、每日预算、请求指标 | 仅 `rate_counters`、`web_request_metrics`、`web_llm_usage` | `WEB_STATE_DSN` |
-| `olist_session` | LangGraph checkpointer 会话表 | 仅 `session_state` schema 下四张表，不碰业务表 | `SESSION_DSN`（须带 `search_path=session_state`） |
+| `olist_session` | LangGraph checkpointer、D22 演示会话与跨会话偏好 | `session_state` 下四张 checkpointer 表、`demo_sessions` 和偏好表 | `SESSION_DSN`（LangGraph 须带 `search_path=session_state`） |
 
 数据快照：
 
@@ -264,10 +274,10 @@ flowchart LR
 | 阶段 7（M5） | 登录与权限隔离、固定域名与长期在线服务（[D19](decisions/d19.md)） |
 
 澄清失败回退和 SQL 自修复均已实现：前者选择已有基线轮，后者基于执行错误生成新 SQL。
-在线会话控制器有两个实现，由 `SESSION_DSN` 切换：配置时 `web/session_graph.py` 走
+在线会话控制器有两个实现，由 `SESSION_DSN` 切换：配置时 `web/sessions/session_graph.py` 走
 `orchestration/` 的图与 PG checkpointer（`session_id` 映射 `thread_id`，
 `interrupt` / `Command(resume=option_id)` 承接作答，恢复不重跑检测与首轮生成）；
-未配置时 `web/session.py` 的进程内 `SessionStore` 承担同一套 SSE 契约，刷新 / 重启 /
+未配置时 `web/sessions/session.py` 的进程内 `SessionStore` 承担同一套 SSE 契约，刷新 / 重启 /
 多 worker 后不可恢复。两条路径的对照实验见 `scripts/orchestration_ab.py`（只跑 dev、
 脚本化作答、不算 EX）。图编排不进入评测链路（[D16](decisions/d16.md)）。
 检测比较器的包归属仍是已知依赖边界；上述目录归并没有改变其位置。

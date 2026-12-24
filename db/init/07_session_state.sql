@@ -70,4 +70,6 @@ $$;
 
 GRANT CONNECT ON DATABASE olist TO olist_session;
 GRANT USAGE ON SCHEMA session_state TO olist_session;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA session_state TO olist_session;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    session_state.checkpoint_migrations, session_state.checkpoints,
+    session_state.checkpoint_blobs, session_state.checkpoint_writes TO olist_session;

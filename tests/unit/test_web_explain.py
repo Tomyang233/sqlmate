@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlmate.web.explain import build_summary, trace_sql
+from sqlmate.web.presentation.explain import build_summary, trace_sql
 
 
 def _sentences(text: str) -> int:

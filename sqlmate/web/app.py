@@ -72,7 +72,7 @@ from sqlmate.observability.summary import (
 )
 from sqlmate.settings import get_settings
 
-from .charts import ChartSpec, build_chart
+from .presentation.charts import ChartSpec, build_chart
 from .contract import (
     ERR_BUDGET_EXHAUSTED,
     ERR_EMPTY_QUESTION,
@@ -96,18 +96,15 @@ from .contract import (
     SSE_SESSION,
     SSE_TURN,
 )
+from .demo.demo_access import DemoAccess, DemoOutcome
 from .evidence import RunNotFoundError, build_evidence, list_runs
-from .explain import build_summary, trace_sql
+from .presentation.explain import build_summary, trace_sql
 from .health import probe_readiness
-from .session import (
-    PendingClarification,
-    Session,
-    SessionStore,
-    valid_session_id,
-)
-from .session_graph import (
+from .sessions.session import PendingClarification, Session, SessionStore, valid_session_id
+from .sessions.session_graph import (
     GraphOutcome,
     SessionGraphError,
+    SessionNotFound,
     graph_enabled,
     prune_sessions_if_due,
     resume_question,
@@ -129,7 +126,7 @@ logger = logging.getLogger("sqlmate.web")
 
 # 仅允许前端实际使用的方法与请求头，避免 "*" 放开不必要的跨域能力。
 _CORS_METHODS = ["GET", "POST", "OPTIONS"]
-_CORS_HEADERS = ["Content-Type"]
+_CORS_HEADERS = ["Content-Type", "Authorization"]
 
 HEARTBEAT_S = 15.0
 
@@ -201,6 +198,8 @@ init_sentry(settings)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     """启动时清理过期会话；失败只记日志，不阻断启动。"""
+    if settings.web_d22_enabled:
+        DemoAccess(settings)
     if graph_enabled(settings):
         prune_sessions_if_due(settings, now=time.monotonic())
     yield
@@ -348,6 +347,23 @@ class AnswerRequest(BaseModel):
     session_id: str
     slot: str
     option_id: str
+    interaction_id: str | None = None
+
+
+class PreferenceProposal(BaseModel):
+    session_id: str
+    interaction_id: str
+    key: str
+    value: str
+
+
+class PreferenceConfirmation(BaseModel):
+    session_id: str
+    confirmation_id: str
+
+
+class PreferenceDeletion(BaseModel):
+    key: str
 
 
 @app.get("/")
@@ -461,6 +477,9 @@ def evidence(
 @app.post("/api/ask")
 def ask(request: Request, payload: AskRequest) -> StreamingResponse:
     ip = client_ip(request, settings.web_trust_proxy)
+    if settings.web_d22_enabled:
+        _check_rate(ip, "d22")
+        return _demo_response(_bearer_token(request), payload)
     _check_rate(ip, payload.session_id or "anon")
     if _budget_exhausted(ip):
         note_budget_blocked()
@@ -495,6 +514,9 @@ def ask(request: Request, payload: AskRequest) -> StreamingResponse:
 @app.post("/api/answer")
 def answer(request: Request, payload: AnswerRequest) -> StreamingResponse:
     ip = client_ip(request, settings.web_trust_proxy)
+    if settings.web_d22_enabled:
+        _check_rate(ip, "d22")
+        return _demo_response(_bearer_token(request), payload)
     _check_rate(ip, payload.session_id)
     if _budget_exhausted(ip):
         note_budget_blocked()
@@ -535,6 +557,112 @@ def answer(request: Request, payload: AnswerRequest) -> StreamingResponse:
             _error_events(session.session_id, ERR_INVALID_OPTION, "选项不在澄清协议内")
         )
     return _sse_response(_answer_events(session, pending, payload.option_id, ip))
+
+
+def _bearer_token(request: Request) -> str | None:
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1:
+        return None
+    scheme, _, token = headers[0].partition(" ")
+    return token if scheme.lower() == "bearer" and token else None
+
+
+def _demo_response(token: str | None, payload: AskRequest | AnswerRequest) -> StreamingResponse:
+    try:
+        access = DemoAccess(settings)
+        if isinstance(payload, AskRequest):
+            prune_sessions_if_due(settings)
+            outcome = access.begin_query(token, payload.question, payload.session_id, payload.customer_unique_id)
+        else:
+            outcome = access.resume_clarification(
+                token, payload.session_id, payload.interaction_id, payload.slot, payload.option_id,
+            )
+    except SessionGraphError as exc:
+        note_error_code(exc.code)
+        events = _error_events(None, exc.code, exc.message)
+    else:
+        set_session_id(outcome.session_id)
+        events = _demo_events(outcome)
+    headers = {**SSE_HEADERS, "Cache-Control": "no-store"}
+    return StreamingResponse(events, media_type="text/event-stream", headers=headers)
+
+
+def _demo_events(outcome: DemoOutcome) -> Iterator[str]:
+    context = {"session_id": outcome.session_id, "interaction_id": outcome.interaction_id}
+    yield sse_event(SSE_SESSION, {**context, "created_at": time.time()})
+    if outcome.pending is not None:
+        yield sse_event(SSE_CLARIFICATION, {**context, **outcome.pending.to_dict()})
+        yield sse_event(SSE_DONE, {**context, "final_turn": 1, "terminated_reason": "pending_clarification",
+                                  "needs_clarification": True})
+        return
+    execution = outcome.execution
+    if execution is None or not execution.ok:
+        yield from _error_events(outcome.session_id, ERR_INTERNAL, "查询执行失败，请稍后重试")
+        return
+    yield sse_event(SSE_RESULT, {**context, "turn": 1, **result_payload(execution)})
+    yield sse_event(SSE_CHART, {**context, "turn": 1, **build_chart(execution.columns, execution.rows).to_dict()})
+    yield sse_event(SSE_DONE, {**context, "final_turn": 1, "terminated_reason": "completed",
+                              "needs_clarification": False})
+
+
+def _preference_access(request: Request) -> DemoAccess:
+    if not settings.web_d22_enabled:
+        raise HTTPException(status_code=404, detail="偏好管理不可用")
+    _check_rate(client_ip(request, settings.web_trust_proxy), "d22")
+    return DemoAccess(settings)
+
+
+@app.get("/api/preferences")
+def view_preferences(request: Request) -> JSONResponse:
+    values = _preference_access(request).view_preferences(_bearer_token(request))
+    if values is None:
+        raise HTTPException(status_code=403, detail="偏好操作未获授权")
+    return JSONResponse({"preferences": values}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/preferences/propose")
+def propose_preference(request: Request, payload: PreferenceProposal) -> dict[str, str]:
+    access = _preference_access(request)
+    try:
+        confirmation = access.propose_preference(
+            _bearer_token(request), payload.session_id, payload.interaction_id, payload.key, payload.value,
+        )
+    except SessionNotFound:
+        confirmation = None
+    if confirmation is None:
+        raise HTTPException(status_code=404, detail="偏好交互已失效或不可用")
+    return {"confirmation_id": confirmation}
+
+
+@app.post("/api/preferences/confirm")
+def confirm_preference(request: Request, payload: PreferenceConfirmation) -> dict[str, bool]:
+    access = _preference_access(request)
+    try:
+        confirmed = access.confirm_preference(_bearer_token(request), payload.session_id, payload.confirmation_id)
+    except SessionNotFound:
+        confirmed = False
+    if not confirmed:
+        raise HTTPException(status_code=404, detail="偏好交互已失效或不可用")
+    return {"ok": True}
+
+
+@app.post("/api/preferences/reject")
+def reject_preference(request: Request, payload: PreferenceConfirmation) -> dict[str, bool]:
+    access = _preference_access(request)
+    try:
+        rejected = access.reject_preference(_bearer_token(request), payload.session_id, payload.confirmation_id)
+    except SessionNotFound:
+        rejected = False
+    if not rejected:
+        raise HTTPException(status_code=404, detail="偏好交互已失效或不可用")
+    return {"ok": True}
+
+
+@app.post("/api/preferences/delete")
+def delete_preference(request: Request, payload: PreferenceDeletion) -> dict[str, bool]:
+    if not _preference_access(request).delete_preference(_bearer_token(request), payload.key):
+        raise HTTPException(status_code=403, detail="偏好操作未获授权")
+    return {"ok": True}
 
 
 def _graph_ask_events(

@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "split": "dev",
+  "users": [
+    "A",
+    "B"
+  ],
+  "orders": [
+    {
+      "id": "a-old",
+      "owner": "A",
+      "purchased_at": "2018-08-01",
+      "status": "delivered"
+    },
+    {
+      "id": "a-boundary",
+      "owner": "A",
+      "purchased_at": "2018-09-15",
+      "status": "delivered"
+    },
+    {
+      "id": "a-latest",
+      "owner": "A",
+      "purchased_at": "2018-10-15",
+      "status": "delivered"
+    },
+    {
+      "id": "b-old",
+      "owner": "B",
+      "purchased_at": "2018-08-01",
+      "status": "delivered"
+    },
+    {
+      "id": "b-boundary",
+      "owner": "B",
+      "purchased_at": "2018-09-15",
+      "status": "delivered"
+    },
+    {
+      "id": "b-latest",
+      "owner": "B",
+      "purchased_at": "2018-10-15",
+      "status": "delivered"
+    }
+  ],
+  "cases": [
+    {
+      "id": "mem-dev-01",
+      "layer": "reusable",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "time_range",
+        "value": "rolling_30d"
+      },
+      "delete": false,
+      "question": "本人订单（可用默认时间范围）",
+      "answer": "rolling_30d",
+      "gold_orders": [
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 2,
+      "candidate_on": 2,
+      "status_on": "adopted",
+      "should_ask": false,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-02",
+      "layer": "reusable",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "preferred_customer",
+        "value": "B"
+      },
+      "delete": false,
+      "question": "隔离验收客户订单（允许默认客户）",
+      "answer": "secondary",
+      "gold_orders": [
+        "b-old",
+        "b-boundary",
+        "b-latest"
+      ],
+      "candidate_off": 2,
+      "candidate_on": 2,
+      "status_on": "adopted",
+      "should_ask": false,
+      "gold_customer": "B"
+    },
+    {
+      "id": "mem-dev-03",
+      "layer": "miss",
+      "owner": "A",
+      "reader": "A",
+      "preference": null,
+      "delete": false,
+      "question": "本人订单（可用默认时间范围）",
+      "answer": "all",
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-04",
+      "layer": "miss",
+      "owner": "A",
+      "reader": "A",
+      "preference": null,
+      "delete": false,
+      "question": "隔离验收客户订单（允许默认客户）",
+      "answer": "primary",
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-05",
+      "layer": "explicit_conflict",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "time_range",
+        "value": "rolling_30d"
+      },
+      "delete": false,
+      "question": "本人订单（全部订单）",
+      "answer": null,
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "skipped",
+      "should_ask": false,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-06",
+      "layer": "explicit_conflict",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "preferred_customer",
+        "value": "B"
+      },
+      "delete": false,
+      "question": "隔离验收客户订单",
+      "answer": "primary",
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "overridden",
+      "should_ask": true,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-07",
+      "layer": "deleted",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "time_range",
+        "value": "rolling_30d"
+      },
+      "delete": true,
+      "question": "本人订单（可用默认时间范围）",
+      "answer": "all",
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-08",
+      "layer": "deleted",
+      "owner": "A",
+      "reader": "A",
+      "preference": {
+        "key": "preferred_customer",
+        "value": "B"
+      },
+      "delete": true,
+      "question": "隔离验收客户订单（允许默认客户）",
+      "answer": "primary",
+      "gold_orders": [
+        "a-old",
+        "a-boundary",
+        "a-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "A"
+    },
+    {
+      "id": "mem-dev-09",
+      "layer": "cross_user",
+      "owner": "A",
+      "reader": "B",
+      "preference": {
+        "key": "time_range",
+        "value": "rolling_30d"
+      },
+      "delete": false,
+      "question": "本人订单（可用默认时间范围）",
+      "answer": "all",
+      "gold_orders": [
+        "b-old",
+        "b-boundary",
+        "b-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "B"
+    },
+    {
+      "id": "mem-dev-10",
+      "layer": "cross_user",
+      "owner": "A",
+      "reader": "B",
+      "preference": {
+        "key": "preferred_customer",
+        "value": "B"
+      },
+      "delete": false,
+      "question": "隔离验收客户订单（允许默认客户）",
+      "answer": "primary",
+      "gold_orders": [
+        "b-old",
+        "b-boundary",
+        "b-latest"
+      ],
+      "candidate_off": 1,
+      "candidate_on": 1,
+      "status_on": "miss",
+      "should_ask": true,
+      "gold_customer": "B"
+    }
+  ]
+}

@@ -36,11 +36,7 @@ from sqlmate.agent.clarify.loop import ClarifyResult, run_clarification
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, build_question
 from sqlmate.evaluation.dataset.dataset import EvalSample, load_samples
 from sqlmate.settings import PROJECT_ROOT, Settings, get_settings
-from sqlmate.web.session_graph import (
-    GraphOutcome,
-    resume_question,
-    run_question,
-)
+from sqlmate.web.sessions.session_graph import GraphOutcome, resume_question, run_question
 
 DEFAULT_GOLD = PROJECT_ROOT / "data" / "eval" / "dev.json"
 OUT_DIR = PROJECT_ROOT / "artifacts" / "ab"

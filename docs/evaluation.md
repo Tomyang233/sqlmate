@@ -13,6 +13,8 @@
 | [阶段 3 · M1 实验协议](evaluations/m1-experiments.md) | 实验组、业务口径版本、运行与 G3 验收 |
 | [M2 多轮计分与 G4 验收](evaluations/m2-acceptance.md) | 多轮计分与验收口径 |
 | [规划轨迹与离线回放](planning-tools.md#运行产物与离线回放) | 可选轨迹字段、诊断命令与回退样例 |
+| [跨会话 Memory 配对评测](evaluations/memory-pair.md) | 冻结 dev 快照、双臂执行、离线计分与验收结果 |
+| [Memory 轨迹与离线复核](architecture/memory-preferences.md#轨迹记录与离线复核) | 合成快照、可共享字段、命中及回退样例 |
 | [最终评测报告（阶段 8.0）](evaluations/final-report.md) | 冻结版本的 dev / test 主结果、ablation、误差矩阵与复现命令 |
 | [数据集契约与校验](evaluations/dataset-contract.md) | 样本字段、本人数据契约、gold 校验、已有集合与后续规划 |
 

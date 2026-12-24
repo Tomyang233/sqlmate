@@ -94,3 +94,22 @@ def test_init_scripts_only_carry_placeholders() -> None:
         passwords = re.findall(r"PASSWORD\s+'([^']*)'", sql, re.IGNORECASE)
         assert passwords, f"{name} 应显式声明占位密码"
         assert all(pw.startswith("CHANGE_ME") for pw in passwords), passwords
+
+
+def test_preference_migration_grants_only_required_session_table_access() -> None:
+    assert "ALL TABLES" not in _read("07_session_state.sql").upper()
+    sql = _read("09_session_preferences.sql")
+    assert _grants(sql, "olist_session") == [
+        "GRANT SELECT, INSERT, UPDATE ON TABLE SESSION_STATE.MEMORY_PREFERENCES TO OLIST_SESSION;"
+    ]
+    for role in ("olist_ro", "olist_state", "PUBLIC"):
+        assert not _grants(sql, role)
+
+
+def test_demo_session_migration_grants_only_session_account_access() -> None:
+    sql = _read("10_demo_sessions.sql")
+    assert _grants(sql, "olist_session") == [
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON SESSION_STATE.DEMO_SESSIONS TO OLIST_SESSION;"
+    ]
+    for role in ("olist_ro", "olist_state", "PUBLIC"):
+        assert not _grants(sql, role)
