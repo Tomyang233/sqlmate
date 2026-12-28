@@ -1,4 +1,4 @@
-"""只运行三道规划回退诊断题，输出已触发的分支及终态。"""
+"""运行指定的规划诊断题，输出已触发的分支及终态。"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from scripts.evaluate_planning_pair import (
     DATASET, PLAN, RUN_OPTIONS, apply_frozen_fast_model, read_json, verify_frozen_inputs,
 )
 from sqlmate.evaluation.clarify.user_simulator import OUTCOME_UNMAPPED, OUTCOME_WRONG_SLOT
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.evaluation.runner import evaluate_file
 from sqlmate.execution.sandbox import execute_sql
 from sqlmate.settings import SKIP_DOTENV_ENV, get_settings, load_env_files
@@ -27,6 +27,11 @@ def diagnostic(record: dict) -> dict:
     attempts = record["attempts"]
     traces = [attempt["planning"] for attempt in attempts]
     steps = [step for trace in traces for step in trace["steps"]]
+    trials = [
+        step for step in steps
+        if step.get("tool", {}).get("dispatched") and step["tool"]["name"] == "try_sql"
+    ]
+    first_trial = trials[0] if trials else None
     final_turn = record["clarify"]["final_turn"]
     return {
         "id": record["sample"]["id"],
@@ -38,14 +43,23 @@ def diagnostic(record: dict) -> dict:
             step["status"] == "repeated_failed_candidate" and not step["tool"]["dispatched"]
             for step in steps
         ),
-        "trial_error_codes": [
-            step["tool"].get("error_code")
-            for step in steps if step.get("tool", {}).get("dispatched") and step["tool"]["name"] == "try_sql"
+        "first_action": steps[0]["action"] if steps else None,
+        "pre_candidate_tools": [
+            step["tool"]["name"] for step in (steps[:steps.index(first_trial)] if first_trial else steps)
+            if step.get("tool", {}).get("dispatched")
         ],
+        "first_candidate_sql": first_trial.get("candidate_sql") if first_trial else None,
+        "first_candidate_status": first_trial["tool"]["status"] if first_trial else None,
+        "first_candidate_rows": first_trial["tool"]["summary"].get("row_count") if first_trial else None,
+        "candidate_statuses": [step["status"] for step in trials],
+        "trial_error_codes": [step["tool"].get("error_code") for step in trials],
+        "repair_hint_kinds": [step["repair_hint_kind"] for step in trials if "repair_hint_kind" in step],
+        "revisions": traces[-1]["terminal"]["budget"]["revisions"],
         "model_errors": [
             step.get("model_error_category", "unknown") for step in steps if step["status"] == "model_error"
         ],
         "stops": [trace["terminal"]["reason"] for trace in traces],
+        "first_turn_ex": attempts[0]["ex"],
         "final_turn": final_turn,
         "execution_ok": attempts[final_turn - 1]["execution_ok"],
         "ex": record["final"]["ex"],
@@ -57,7 +71,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument(
-        "--sample-id", choices=(*IDS, "ambiguous_013", "ambiguous_050", "clear_097", "clear_099"),
+        "--sample-id", choices=(
+            *IDS, "ambiguous_013", "ambiguous_034", "ambiguous_050",
+            "clear_001", "clear_006", "clear_029", "clear_097", "clear_099",
+        ),
         help="仅运行指定诊断题",
     )
     parser.add_argument(

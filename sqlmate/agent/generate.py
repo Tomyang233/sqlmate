@@ -10,6 +10,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from ..execution.schema import render_schema
+from sqlmate.observability.model_http import model_http_phase
 from ..llm import create_chat_model
 from .business_semantics import BUSINESS_SEMANTICS
 from .knowledge_context import TurnKnowledge
@@ -127,6 +128,7 @@ class Generation:
     knowledge: dict[str, Any] | None = None
 
 
+@model_http_phase("generation")
 def generate_sql(
     question: str,
     model: Any | None = None,

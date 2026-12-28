@@ -8,11 +8,12 @@ from typing import Any, Callable
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.knowledge_retrieval import RetrievalConfig
 from sqlmate.agent.repair.protocol import MAX_REPAIRS
-from sqlmate.agent.planning import PlanningLimits
-from sqlmate.agent.planning_tools import TOOL_CONTRACT_VERSION
-from sqlmate.agent.planning_trace import TRACE_VERSION
+from sqlmate.agent.planning.loop import PlanningLimits, planning_runtime_config
+from sqlmate.agent.planning.tools import TOOL_CONTRACT_VERSION
+from sqlmate.agent.planning.trace import TRACE_VERSION
 from ..execution.sandbox import SandboxResult
 from ..llm import create_chat_model
+from ..observability.model_http import model_http_case
 from ..settings import get_settings
 from .artifacts import RunRecorder
 from .clarify import clarify_eval
@@ -76,6 +77,8 @@ def evaluate_file(
     rag_pair: dict[str, Any] | None = None,
     planning: bool = False,
     planning_pair_id: str | None = None,
+    expected_planning_runtime: dict[str, Any] | None = None,
+    sample_ids: list[str] | None = None,
 ) -> list[EvalItem]:
     # G5 已通过：M2+M3 组合不再拒绝，改为在澄清终态后追加有界修复（见 single_case.repair_after_clarify）。
     if planning and (not clarify or stage == "v2-rag" or split == "test"):
@@ -89,6 +92,11 @@ def evaluate_file(
          "trace_version": TRACE_VERSION, "budget": planning_limits.model_dump()}
         if planning_limits is not None else None
     )
+    runtime_config = planning_runtime_config(settings) if planning_meta is not None else None
+    if expected_planning_runtime is not None and runtime_config != expected_planning_runtime:
+        raise ValueError("Planning 提示词或运行配置与冻结计划不一致")
+    if planning_meta is not None:
+        planning_meta["runtime"] = runtime_config
     if save is None:
         save = settings.save_artifacts
     if resume and (not save or run_dir is None):
@@ -106,6 +114,13 @@ def evaluate_file(
             "数据集包含封存的 test 样本，必须显式指定 --split dev"
             "（最终评测才用 --split test）"
         )
+    if sample_ids is not None:
+        if fast is not None or limit is not None:
+            raise ValueError("固定样本 ID 不可与 fast 或 limit 同时使用")
+        by_id = {sample.id: sample for sample in samples}
+        if not sample_ids or len(set(sample_ids)) != len(sample_ids) or not set(sample_ids) <= by_id.keys():
+            raise ValueError("固定样本 ID 为空、重复或超出当前数据切分")
+        samples = [by_id[key] for key in sample_ids]
     if fast is not None:
         # 两层评测第一层：固定分层小切片，seed 固定可复现、可配对比较
         samples = select_fast_slice(samples, size=fast, seed=fast_seed)
@@ -193,47 +208,48 @@ def evaluate_file(
         for offset, sample in enumerate(pending, start=1):
             index = completed_count + offset
             started = perf_counter() if rag_pair is not None or planning_pair_id is not None else None
-            if clarify:
-                result, clarify_result, simulator = clarify_eval.evaluate_one_clarified(
-                    sample,
-                    gold_cache,
-                    sql_model=model,
-                    fast_model=fast_model,
-                    business_semantics=business_semantics,
-                    max_turns=max_turns,
-                    **({"planning_limits": planning_limits} if planning_limits is not None else {}),
-                    **knowledge_kwargs,
-                )
-                # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实
-                apply_clarify_meta(
-                    result, clarify_eval.clarify_block_meta(clarify_result, simulator)
-                )
-                if repair and not planning:
-                    # M2+M3 组合：在澄清终态之后追加 M3 有界修复（只在终态执行失败时触发）。
-                    # 修复轮接在澄清 attempts 之后，final_turn 指向实际采用轮，两者互不覆盖。
-                    result = repair_after_clarify(
-                        result,
+            with model_http_case(stage, sample.id):
+                if clarify:
+                    result, clarify_result, simulator = clarify_eval.evaluate_one_clarified(
                         sample,
                         gold_cache,
+                        sql_model=model,
+                        fast_model=fast_model,
+                        business_semantics=business_semantics,
+                        max_turns=max_turns,
+                        **({"planning_limits": planning_limits} if planning_limits is not None else {}),
+                        **knowledge_kwargs,
+                    )
+                    # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实
+                    apply_clarify_meta(
+                        result, clarify_eval.clarify_block_meta(clarify_result, simulator)
+                    )
+                    if repair and not planning:
+                        # M2+M3 组合：在澄清终态之后追加 M3 有界修复（只在终态执行失败时触发）。
+                        # 修复轮接在澄清 attempts 之后，final_turn 指向实际采用轮，两者互不覆盖。
+                        result = repair_after_clarify(
+                            result,
+                            sample,
+                            gold_cache,
+                            gold_cache,
+                            model,
+                            customer_unique_id=(
+                                sample.customer_unique_id if sample.scope == "customer" else None
+                            ),
+                            business_semantics=business_semantics,
+                            max_repairs=max_repairs,
+                            **knowledge_kwargs,
+                        )
+                else:
+                    result = evaluate_one(
+                        sample,
                         gold_cache,
                         model,
-                        customer_unique_id=(
-                            sample.customer_unique_id if sample.scope == "customer" else None
-                        ),
                         business_semantics=business_semantics,
+                        repair=repair,
                         max_repairs=max_repairs,
                         **knowledge_kwargs,
                     )
-            else:
-                result = evaluate_one(
-                    sample,
-                    gold_cache,
-                    model,
-                    business_semantics=business_semantics,
-                    repair=repair,
-                    max_repairs=max_repairs,
-                    **knowledge_kwargs,
-                )
             results.append(result)
             if recorder is not None:
                 record = to_record(index, sample, result)

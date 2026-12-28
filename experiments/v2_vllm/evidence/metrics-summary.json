@@ -1,0 +1,101 @@
+{
+  "stage": "v2-vllm",
+  "source_run": "v2-vllm-dev-v1-20261225T055431-92oQ3d",
+  "arms": {
+    "local": {
+      "1": {
+        "requests": 24,
+        "successes": 24,
+        "timeouts": 0,
+        "other_errors": 0,
+        "window_seconds": 18.90652144399985,
+        "successful_qps": 1.269403262312783,
+        "latency_n": 24,
+        "ttft_p50_s": 0.09462872899996455,
+        "ttft_p95_s": 0.24075544389994546,
+        "e2e_p95_s": 1.50396954484998,
+        "non_success": []
+      },
+      "2": {
+        "requests": 24,
+        "successes": 24,
+        "timeouts": 0,
+        "other_errors": 0,
+        "window_seconds": 15.265948005999917,
+        "successful_qps": 1.5721264077781067,
+        "latency_n": 24,
+        "ttft_p50_s": 0.09990672500003939,
+        "ttft_p95_s": 0.13099807894996615,
+        "e2e_p95_s": 1.9179102143000306,
+        "non_success": []
+      },
+      "4": {
+        "requests": 24,
+        "successes": 24,
+        "timeouts": 0,
+        "other_errors": 0,
+        "window_seconds": 12.605230841000093,
+        "successful_qps": 1.9039714784069635,
+        "latency_n": 24,
+        "ttft_p50_s": 0.14484964700000091,
+        "ttft_p95_s": 0.22311676944996747,
+        "e2e_p95_s": 2.279446836299974,
+        "non_success": []
+      }
+    },
+    "gateway": {
+      "1": {
+        "requests": 24,
+        "successes": 23,
+        "timeouts": 1,
+        "other_errors": 0,
+        "window_seconds": 86.28079697900012,
+        "successful_qps": 0.26657148294072863,
+        "latency_n": 23,
+        "ttft_p50_s": 0.4844522779999352,
+        "ttft_p95_s": 0.8162172842996824,
+        "e2e_p95_s": 1.6719610430997818,
+        "non_success": [
+          {
+            "sample_id": "ambiguous_038",
+            "repetition": 2,
+            "concurrency": 1,
+            "elapsed_s": 60.07142986500003,
+            "status": "timeout",
+            "error_type": "OpenAITimeoutError"
+          }
+        ]
+      },
+      "2": {
+        "requests": 24,
+        "successes": 24,
+        "timeouts": 0,
+        "other_errors": 0,
+        "window_seconds": 13.909780434000368,
+        "successful_qps": 1.7254046614090044,
+        "latency_n": 24,
+        "ttft_p50_s": 0.4653211844999987,
+        "ttft_p95_s": 0.8011769211002957,
+        "e2e_p95_s": 1.400348135250192,
+        "non_success": []
+      },
+      "4": {
+        "requests": 24,
+        "successes": 24,
+        "timeouts": 0,
+        "other_errors": 0,
+        "window_seconds": 22.457265203000134,
+        "successful_qps": 1.068696467849245,
+        "latency_n": 24,
+        "ttft_p50_s": 0.5090802684999289,
+        "ttft_p95_s": 2.9808305889497886,
+        "e2e_p95_s": 10.248669863399687,
+        "non_success": []
+      }
+    }
+  },
+  "peak_memory_mib": {
+    "local": null,
+    "gateway": null
+  }
+}

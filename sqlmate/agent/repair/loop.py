@@ -1,7 +1,9 @@
 """独立的有界修复运行内核；只消费失败 SQL 和执行反馈，不接收 gold/EX。"""
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from sqlmate.observability.model_http import model_http_phase
 from sqlmate.execution.sandbox import SandboxResult, execute_sql
 from sqlmate.agent.generate import Generation
 from sqlmate.agent.repair.protocol import MAX_REPAIRS, repair_sql
@@ -25,6 +27,7 @@ class RepairResult:
     state_history: tuple[AgentPhase, ...]
 
 
+@model_http_phase("repair")
 def run_repair(
     question: str,
     model: Any | None = None,
@@ -38,12 +41,15 @@ def run_repair(
     start_attempt_no: int = 2,
     generate: Callable[..., Generation] | None = None,
     execute: Callable[[str], SandboxResult] | None = None,
+    state: AgentState | None = None,
+    deadline: float | None = None,
 ) -> RepairResult:
     """首个可执行修复即停止；重复上一 SQL、生成异常或预算耗尽也停止。
 
     execute 的生产实现必须经过 execute_sql；注入接口供缓存包装与离线单测使用。
     """
-    state = AgentState()
+    standalone = state is None
+    state = state if state is not None else AgentState()
     state.transition(AgentPhase.FIXING)
     generate = generate or repair_sql
     execute = execute or execute_sql
@@ -51,6 +57,9 @@ def run_repair(
     selected = None
     reason = "max_repairs"
     for index in range(max(0, max_repairs)):
+        if deadline is not None and time.monotonic() >= deadline:
+            reason = "time_budget"
+            break
         if index:
             state.transition(AgentPhase.FIXING)
         number = start_attempt_no + index
@@ -77,4 +86,4 @@ def run_repair(
             reason = "recovered"
             break
         failed_sql, error_code, error_message = generation.sql, pred.error_code, pred.error_message
-    return RepairResult(tuple(attempts), selected, reason, state.finish())
+    return RepairResult(tuple(attempts), selected, reason, state.finish() if standalone else state.history)

@@ -21,7 +21,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.agent.clarify.loop import ClarifyResult, FirstTurn
 from sqlmate.agent.clarify.protocol import ClarificationQuestion
 from sqlmate.agent.knowledge_context import KnowledgeLookup

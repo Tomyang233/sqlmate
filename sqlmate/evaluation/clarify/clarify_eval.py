@@ -20,7 +20,7 @@ from dataclasses import replace
 from typing import Any, Callable
 
 from sqlmate.agent.knowledge_context import KnowledgeLookup
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_PROTOCOL_VERSION,
     clarification_protocol_hash,
@@ -225,7 +225,7 @@ def clarify_result_to_eval_item(
         execution_ok=bool(final_attempt["execution_ok"]),
         ex=bool(final_attempt["ex"]),
         error_code=final_attempt.get("error_code"),
-        latency_s=round(sum(t.latency_s for t in result.turns), 3),
+        latency_s=round(sum(attempt["latency_s"] for attempt in attempts), 3),
         result_hash=str(final_attempt.get("result_hash") or ""),
         result_row_count=int(final_attempt.get("row_count") or 0),
         result_truncated=bool(final_attempt.get("truncated")),

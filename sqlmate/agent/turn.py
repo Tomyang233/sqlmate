@@ -27,7 +27,8 @@ def run_turn(
     """共享 state 时由外层编排收尾；独立运行时自行进入 FINISHED。"""
     standalone = state is None
     state = state if state is not None else AgentState()
-    state.transition(AgentPhase.GENERATING)
+    if state.phase != AgentPhase.GENERATING:
+        state.transition(AgentPhase.GENERATING)
     started = time.perf_counter()
     try:
         generation = generate()

@@ -2,7 +2,8 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from sqlmate.agent.planning_tools import MAX_SHAPE_COLUMNS, PlanningTools
+from sqlmate.agent.planning import tools as tools_module
+from sqlmate.agent.planning.tools import MAX_SHAPE_COLUMNS, PlanningTools
 from sqlmate.execution import sandbox
 
 
@@ -101,3 +102,16 @@ def test_shape_reads_cursor_metadata_and_bounded_rows(monkeypatch):
     assert shape["columns"] == [{"name": "city", "type_oid": 25, "null_count": 1}]
     assert cursor.execute.call_count == 2
     assert cursor.execute.call_args.args[0].endswith("LIMIT 1001")
+
+
+def test_execute_allows_one_ms_remaining_budget(monkeypatch):
+    """剩余 1ms 时仍派发查询，不得把 `timeout <= 0` 放宽到 `<= 1`。"""
+    tools = PlanningTools(statement_timeout_ms=1, deadline=100.001)
+    execute = Mock(return_value=sandbox.SandboxResult(ok=True, row_count=1))
+    monkeypatch.setattr(sandbox, "execute_sql", execute)
+    monkeypatch.setattr(tools_module.time, "monotonic", lambda: 100.0)
+
+    assert tools.call("try_sql", {"sql": "SELECT 1"}).status == "ok"
+    execute.assert_called_once_with(
+        "SELECT 1", max_rows=1000, statement_timeout_ms=1, deadline=100.001,
+    )

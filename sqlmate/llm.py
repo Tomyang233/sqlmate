@@ -2,16 +2,49 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import time
+from concurrent.futures import Future, wait
+from contextvars import copy_context
+from threading import Thread
+from typing import Any, Callable, Literal, TypeVar
 
 from langchain.chat_models import init_chat_model
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_openai import OpenAIEmbeddings
 
+from .model_pacing import model_request_deadline
+from .observability.model_http import model_http_client
 from .settings import Settings, get_settings
 
 Role = Literal["sql", "fast"]
+ResponseT = TypeVar("ResponseT")
+
+
+class ModelDeadlineExceeded(TimeoutError):
+    pass
+
+
+def call_model_before(deadline: float, request: Callable[[], ResponseT]) -> ResponseT:
+    """等待同步模型调用至截止时间，丢弃迟到响应。"""
+    reply: Future[ResponseT] = Future()
+
+    def invoke() -> None:
+        try:
+            if time.monotonic() >= deadline:
+                raise ModelDeadlineExceeded
+            with model_request_deadline(deadline):
+                reply.set_result(request())
+        except BaseException as exc:
+            reply.set_exception(exc)
+
+    if time.monotonic() >= deadline:
+        raise ModelDeadlineExceeded
+    Thread(target=copy_context().run, args=(invoke,), daemon=True).start()
+    done, _ = wait([reply], timeout=max(0, deadline - time.monotonic()))
+    if not done or time.monotonic() >= deadline:
+        raise ModelDeadlineExceeded
+    return reply.result()
 
 
 def build_extra_body(
@@ -70,6 +103,7 @@ def create_chat_model(
             enable_thinking,
             s.llm_max_tokens,
         ),
+        **model_http_client(s.llm_base_url, s.llm_timeout, rpm=s.llm_http_rpm),
     )
 
 

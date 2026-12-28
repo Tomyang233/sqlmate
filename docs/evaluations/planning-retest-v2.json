@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "base_retest_sha256": "c656e44fbc59891b4d0f4b476d0333ae099d291a33d2db62d31c2c5d4d37a516",
+  "failure_policy": "external-only-v2",
+  "planning_runtime": {
+    "prompt_sha256": {
+      "system_prompt": "bf8a6b23477b828c707555d0e7588504a02bfc791603073f4fe968662e85ca2d",
+      "order_alias_hint": "6117126bbcf8310fb8d4f1ab629d0fe0b108129209ada1466216d5d195b8ccf6",
+      "clarification_allowed": "5b7336bc865161cb42d70447ac0c207abbeb267c6535cf5ae584a88d0ad20cb3",
+      "clarification_disabled": "a3af159079beaef919ecacf88d551c749b744375740d53faf13f0ba2d8019fc3",
+      "observation_prefix": "5b7eb93330a68a160275f372d20e7cfc84b18758445d9b3ec3f0fb25e3444455"
+    },
+    "model_call": {
+      "max_retries": 0,
+      "timeout_cap_s": 60.0,
+      "timeout_rule": "min(timeout_cap_s, remaining_planning_wall_s)",
+      "max_output_tokens": 1024,
+      "prompt_reserve_bytes": 128,
+      "output_rule": "min(max_output_tokens, remaining_planning_tokens_after_prompt_reserve)",
+      "streaming": false,
+      "enable_thinking": false
+    }
+  }
+}

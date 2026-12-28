@@ -5,11 +5,14 @@
 
 ## 能力与边界
 
-- 会话页 `#/chat`：提问 → 流式进度 → 澄清 → SQL → 结果表 → 图表；会话状态目前存在服务进程内。
+- 会话页 `#/chat`：提问 → 流式进度 → 澄清 → SQL → 结果表 → 图表。默认使用进程内会话，
+  配置 `SESSION_DSN` 后支持 PostgreSQL 会话恢复。
 - 能力证据页 `#/evidence`：只读 `artifacts/runs/` 的 dev 运行产物，不调模型、不重跑沙箱；
   误追问率、澄清 / 修复 / 归因指标都带 run_id 与样本量。
 - 只回答 Olist 数据集范围内的问题；SQL 与结论由模型生成，可能有误，不作为业务结论。
-- `test` 切分封存，只允许最终版跑一次；**公开仓库只保留 `data/eval/dev.json`（140 条）**，
+- v2 增加可选的业务知识检索、工具规划和跨会话 Memory。RAG 可通过 `KNOWLEDGE_ENABLED` 启用，
+  Planning 和 Memory 默认关闭。验收结论见 [v2 计划](docs/v2-plan.md)及其历史归档。
+- `test` 切分封存，只允许最终版跑一次；**公开仓库不含 test，dev 集为 `data/eval/dev.json`（140 条）**，
   test 67 条已移到仓库外只读副本，不入库、不参与 few-shot 与调参；证据页与演示只用 dev 样本。
 - 演示录屏（2026-12-17 录制，82 秒，文件不入仓库）：[Release 资产](https://github.com/Tomyang233/sqlmate/releases/download/demo-v1/demo.mp4)；
   两题演示提问 → 澄清 → SQL → 表格 → 图表，输入过程 4 倍速、结果展示原速，无凭据、无 test 样本。
@@ -55,9 +58,12 @@ uv run python scripts/preflight.py       # 交付前自检：沙箱只读、计�
 
 初始化顺序（`db/init/` 按文件名执行，只在数据卷为空时跑）：
 
-1. `01_schema.sql` 建表 → 2. `02_load.sql` COPY 全量 CSV → 3. `03_indexes.sql` 建索引与外键
-→ 4. `04_roles.sql` 只读账号 `olist_ro` → 5. `05_rate_limit.sql` 限流表与可写账号 `olist_state`
-→ 6. `06_web_metrics.sql` 请求 / 成本指标表（看板用）。
+- `01–03` 建表、导入 CSV、建索引与外键。
+- `04–06` 创建只读账号、限流与指标表。
+- `07–10` 创建会话库、知识索引、偏好与 D22 演示会话表。
+
+已有数据卷不会自动执行新增脚本。迁移与权限说明见 [数据说明](docs/data.md)，
+验证方法见 [隔离迁移验收](db/migration-test/README.md)。
 
 `02_load.sql` 读取 `data/raw/` 与 `data/derived/`（派生城市列由 `scripts/normalize_olist.py` 生成）；
 两个目录都以只读方式挂进数据库容器。首次导入约 155 万行，`docker compose ps` 显示 healthy 后即可用。
@@ -83,7 +89,7 @@ npm ci && npm run dev -- --port 5173        # Vite 代理 /api 到 8000
 
 ## 环境变量
 
-全部从 `.env` 读取，**真实值只进后端**：前端产物、日志、实验产物与仓库里都不出现。
+应用从环境变量或 `.env` 读取配置，**真实密钥只进后端**，不写入前端、日志、实验产物与仓库。
 `.env.example` 只有占位符；`.env` 不要提交，建议 `chmod 400`。
 
 | 变量 | 说明 |
@@ -95,20 +101,31 @@ npm ci && npm run dev -- --port 5173        # Vite 代理 /api 到 8000
 | `WEB_TRUST_PROXY` | 反代后设为 `true`，按 `X-Forwarded-For` 取真实 IP |
 | `WEB_RATE_LIMIT_PER_MINUTE` / `WEB_DAILY_TOKEN_BUDGET` | 按 IP 限流与每日 token 预算 |
 | `WEB_STATE_DSN` | 限流 / 预算计数库（可写账号 `olist_state`），多 worker 一致 |
+| `SESSION_DSN` | PostgreSQL 会话库（`olist_session`），需带 `session_state` 搜索路径 |
+| `KNOWLEDGE_ENABLED` / `EMBEDDING_*` / `SQLMATE_KNOWLEDGE_DSN` | 在线 RAG 开关、向量服务与知识库配置 |
+| `PLANNING_ENABLED` | 在线 Planning 开关，默认关闭 |
+| `WEB_D22_ENABLED` / `WEB_D22_SIGNING_KEY` | 受控演示开关与独立签名密钥 |
+| `WEB_D22_MEMORY_ENABLED` | 已授权查询的偏好复用开关，默认关闭 |
 | `WEB_SANDBOX_TIMEOUT_MS` / `WEB_SANDBOX_MAX_ROWS` | 在线沙箱超时与行数上限（评测另有默认值） |
+
+Compose 中连接数据库使用主机名 `postgres`。API 的沙箱与限流连接分别由
+`SQLMATE_CONTAINER_DSN`、`WEB_STATE_CONTAINER_DSN` 覆盖。
+启用 D22 还需配置 `SESSION_DSN`、签名密钥及绑定文件，详见 [Web 演示接入](docs/architecture/memory-preferences.md#web-演示接入)。
 
 ## 评测
 
 ```bash
 uv run pytest                                                  # 全部测试
-uv run python -m sqlmate.evaluation.cli --split dev --stage m1 --business-semantics
-uv run python -m sqlmate.evaluation.cli --split dev --stage m2 --business-semantics --clarify
+uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m1 --business-semantics
+uv run python -m sqlmate.evaluation.cli --file data/eval/dev.json --split dev --stage m2 --business-semantics --clarify
 uv run python scripts/compare_runs.py <run_a> <run_b>          # 配对比较与置信区间
 ```
 
 - 不带 `--split` 且数据集含 test 时直接拒绝运行；`test` 只在最终版显式传一次。
 - 所有 SQL（含 gold）只经 `sqlmate.execution.sandbox.execute_sql`，失败结果按裁决层口径判定。
 - 运行产物落在 `artifacts/runs/<run_id>/`，并自动更新 `artifacts/runs/index.md`。
+- v2 专项配对口径与结果见 [RAG 历史](docs/history/v2_1.md)、
+  [Planning 历史](docs/history/v2_2.md)和 [Memory 配对评测](docs/evaluations/memory-pair.md)。
 
 测试默认不读 `.env`（`tests/conftest.py` 置 `SQLMATE_SKIP_DOTENV=1`），单测只用默认值；
 集成测试需显式注入 DSN，未注入即跳过：
@@ -118,14 +135,16 @@ SQLMATE_DSN='postgresql://olist_ro:<pw>@127.0.0.1:5432/olist' uv run pytest test
 SQLMATE_KNOWLEDGE_TEST_DSN=postgresql://... uv run pytest tests/integration/test_knowledge_index.py
 ```
 
+测试临时结果写入 `.pytest-tmp/current`，每次运行会清空该目录。并行运行时用
+`--basetemp=.pytest-tmp/<独立运行名>` 指定各自目录；pytest 缓存位于 `.pytest_cache/`。
+
 应用正常启动逻辑不变：未置 `SQLMATE_SKIP_DOTENV` 时仍从 `.env` 加载。
 
 ## 复现顺序（交付核对）
 
 前置：`uv sync` 完成；Docker 24+ / Compose v2.20+；并列 checkout 前端仓（Node 20+）；
 `.env` 由 `.env.example` 复制并填入真实值（模型三项 + 两个 DSN，占位符不生效）。
-数据卷为空时先按上文「刚 clone 下来没有数据时」导入；重建过数据卷需把 `olist_ro` /
-`olist_session` 的口令同步为 `.env` 中的值（否则沙箱 `connection_error`）。
+数据卷为空时先按上文生成派生数据并导入。已有数据卷需核对数据库角色口令与连接配置一致。
 
 ```bash
 # 1. 一键启动：postgres → api → web
@@ -185,6 +204,7 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://..."
 ## 文档入口
 
 - [当前状态与下一步](docs/status.md) · [阶段计划](docs/plan.md) · [架构](docs/architecture.md)
+- [v2 计划](docs/v2-plan.md) · [v2.3 Memory 历史](docs/history/v2_3.md)
 - [在线 API 契约](docs/architecture/api-contract.md)（端点 / SSE 事件 / 错误码 / 会话状态机）
 - [数据与数据库](docs/data.md) · [评测协议](docs/evaluation.md) · [部署手册](docs/deployment.md)
 - [决策记录](docs/decisions.md)

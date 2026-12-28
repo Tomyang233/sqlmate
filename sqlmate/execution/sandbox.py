@@ -20,7 +20,7 @@ import psycopg
 import sqlglot
 from psycopg_pool import PoolTimeout
 from sqlglot import exp
-from sqlglot.errors import ParseError
+from sqlglot.errors import ParseError, TokenError
 from typing_extensions import LiteralString
 
 from sqlmate.execution.pool import get_pool
@@ -166,7 +166,7 @@ def execute_sql(
             "not_select": "只允许执行 SELECT 查询",
         }
         return _error(code, messages.get(code, code))
-    except ParseError as exc:
+    except (ParseError, TokenError) as exc:
         return _error("syntax_error", str(exc))
 
     assert statement is not None

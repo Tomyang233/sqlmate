@@ -1,0 +1,157 @@
+{
+  "version": "v2-vllm-dev-v1",
+  "source": "data/eval/dev.json",
+  "source_sha256": "b550cb086ed4547db5579d9244a58994799b32065f2661138c7c592e2e3fc4cc",
+  "selection_seed": 42,
+  "messages": {
+    "system": "你是 PostgreSQL 专家。请根据给定 schema，把用户问题转换成一条可执行的 SQL。\n\n要求：\n1. 只输出 SQL，不要解释，不要 Markdown 代码块，不要分号结尾。\n2. 只使用 schema 中存在的表和字段，不要臆造。\n3. 表名、字段名必须与 schema 完全一致（注意 product_name_lenght 等拼写）。\n4. 需要限制返回行数时使用 LIMIT。\n5. 若提供了当前登录用户，涉及“我的/本人”数据的问题必须用\n   customers.customer_unique_id = '<用户ID>' 限定，只查询该用户自己的数据，\n   不得查询其他用户。\n",
+    "user_prefix": "### Schema\nTABLE customers -- 客户表，customer_id 按订单生成，customer_unique_id 才是真实客户\n  customer_id text  -- 订单级客户标识\n  customer_unique_id text  -- 真实客户标识，可用于复购分析\n  customer_zip_code_prefix varchar(5)  -- 邮编前缀\n  customer_city text  -- 城市，已归一化为小写 ASCII、无重音（如 sao paulo）\n  customer_state varchar(2)  -- 州缩写\n  PRIMARY KEY: customer_id\n\nTABLE orders -- 订单主表，一行一个订单\n  order_id text  -- 订单标识\n  customer_id text  -- 关联 customers.customer_id\n  order_status text  -- canceled/invoiced/processing/shipped/delivered 等\n  order_purchase_timestamp timestamp  -- 下单时间\n  order_approved_at timestamp  -- 审核通过时间，可能为空\n  order_delivered_carrier_date timestamp  -- 交付物流时间，可能为空\n  order_delivered_customer_date timestamp  -- 客户签收时间，可能为空\n  order_estimated_delivery_date timestamp  -- 预计送达时间\n  PRIMARY KEY: order_id\n  FOREIGN KEY: customer_id -> customers.customer_id\n\nTABLE order_items -- 订单明细，一行一个商品；一个订单可有多行、多个卖家\n  order_id text  -- 关联 orders.order_id\n  order_item_id integer  -- 订单内商品序号\n  product_id text  -- 关联 products.product_id\n  seller_id text  -- 关联 sellers.seller_id\n  shipping_limit_date timestamp  -- 卖家发货截止时间\n  price numeric(10,2)  -- 商品单价\n  freight_value numeric(10,2)  -- 运费\n  PRIMARY KEY: (order_id, order_item_id)\n  FOREIGN KEY: order_id -> orders.order_id\n  FOREIGN KEY: product_id -> products.product_id\n  FOREIGN KEY: seller_id -> sellers.seller_id\n\nTABLE order_payments -- 支付表，一个订单可有多笔支付\n  order_id text  -- 关联 orders.order_id\n  payment_sequential integer  -- 同一订单内的支付序号\n  payment_type text  -- credit_card/boleto/voucher/debit_card 等\n  payment_installments integer  -- 分期数\n  payment_value numeric(10,2)  -- 该笔支付金额\n  PRIMARY KEY: (order_id, payment_sequential)\n  FOREIGN KEY: order_id -> orders.order_id\n\nTABLE order_reviews -- 评价表；review_id 不唯一，主键为 (review_id, order_id)\n  review_id text  -- 评价标识，可能重复\n  order_id text  -- 关联 orders.order_id\n  review_score integer  -- 评分 1-5\n  review_comment_title text  -- 评论标题，可能为空\n  review_comment_message text  -- 评论正文，可能为空\n  review_creation_date timestamp  -- 评价创建时间\n  review_answer_timestamp timestamp  -- 评价回复时间\n  PRIMARY KEY: (review_id, order_id)\n  FOREIGN KEY: order_id -> orders.order_id\n\nTABLE products -- 商品表；product_name_lenght / product_description_lenght 是源数据拼写，不是 length\n  product_id text  -- 商品标识\n  product_category_name text  -- 品类名（葡萄牙语），可能为空\n  product_name_lenght integer  -- 商品名称长度（源数据拼写 lenght）\n  product_description_lenght integer  -- 描述长度（源数据拼写 lenght）\n  product_photos_qty integer  -- 图片数量\n  product_weight_g integer  -- 重量（克）\n  product_length_cm integer  -- 长度（厘米）\n  product_height_cm integer  -- 高度（厘米）\n  product_width_cm integer  -- 宽度（厘米）\n  PRIMARY KEY: product_id\n\nTABLE sellers -- 卖家表\n  seller_id text  -- 卖家标识\n  seller_zip_code_prefix varchar(5)  -- 邮编前缀\n  seller_city text  -- 城市，已归一化为小写 ASCII、无重音（如 sao paulo）\n  seller_state varchar(2)  -- 州缩写\n  PRIMARY KEY: seller_id\n\nTABLE geolocation -- 邮编前缀到经纬度的映射；同一邮编前缀有多行，统计前需先去重/聚合\n  geolocation_zip_code_prefix varchar(5)  -- 邮编前缀\n  geolocation_lat double precision  -- 纬度\n  geolocation_lng double precision  -- 经度\n  geolocation_city text  -- 城市，已归一化为小写 ASCII、无重音（如 sao paulo）\n  geolocation_state varchar(2)  -- 州缩写\n  PRIMARY KEY: 无\n\nTABLE product_category_translation -- 品类葡语到英语的翻译字典；有 2 个品类在商品表中缺失翻译\n  product_category_name text  -- 葡语品类名\n  product_category_name_english text  -- 英语品类名\n  PRIMARY KEY: product_category_name\n\n补充说明：\n- orders.customer_id 关联 customers.customer_id；统计\"客户数\"时注意 customer_id 按订单生成，真实客户应使用 customer_unique_id。\n- 金额相关：order_items.price 是商品单价，order_items.freight_value 是运费，order_payments.payment_value 是支付金额。\n- order_reviews 的 review_id 可能对应多个 order_id，统计评价数时按行计数即可。\n- 城市字段已归一化为小写 ASCII、无重音（如 sao paulo）；州缩写保持大写两位（如 SP）。\n  筛选城市时请使用该形式。\n- geolocation 一邮编多行，按邮编聚合后再 join，避免行数膨胀。\n- 时间字段均为 timestamp，可按年/月/日过滤或 date_trunc 聚合。\n\n### 问题\n"
+  },
+  "warmup": [
+    {
+      "id": "clear_012",
+      "category": "clear",
+      "question": "列出卖家所在州的去重列表，保留NULL值（如果存在）。"
+    },
+    {
+      "id": "edge_011",
+      "category": "edge",
+      "question": "商品描述文本的平均字符长度是多少？"
+    }
+  ],
+  "measured": [
+    {
+      "id": "clear_058",
+      "category": "clear",
+      "question": "按卖家所在州统计全部商品明细的商品销售额、商品件数和参与销售的卖家数。将order_items通过seller_id关联sellers，不增加时间、订单状态或最低销售额限制。商品销售额累加price，不含运费；商品件数按明细条数统计；卖家数按seller_id去重。seller_state为空时单独成组；price为空的明细仍计入件数和卖家数，求和时忽略其price，若某州全部price为空则销售额返回NULL。返回seller_state、sales_amount、item_count、seller_count，按销售额降序且NULL最后、州升序且NULL最后排列。"
+    },
+    {
+      "id": "ambiguous_019",
+      "category": "ambiguous",
+      "question": "平台 2018 年 1 月一共有多少笔订单？"
+    },
+    {
+      "id": "clear_042",
+      "category": "clear",
+      "question": "计算全部商品明细的平均单行商品金额，使用order_items.price，不含运费，不按订单先汇总。忽略price为空的明细，不四舍五入。返回avg_item_price。"
+    },
+    {
+      "id": "ambiguous_038",
+      "category": "ambiguous",
+      "question": "平台上订单的平均分期数是多少？"
+    },
+    {
+      "id": "edge_016",
+      "category": "edge",
+      "question": "有多少个英语品类名能在商品表里找到对应的商品品类？"
+    },
+    {
+      "id": "edge_019",
+      "category": "edge",
+      "question": "销售额超过 10000 且订单数超过 50 的卖家，按销售额从高到低取前 10 名。"
+    },
+    {
+      "id": "ambiguous_035",
+      "category": "ambiguous",
+      "question": "我想随便逛逛，先参考一下大家都爱买什么。帮我列出平台累计销量最高的 5 个商品品类和各自销量。"
+    },
+    {
+      "id": "clear_024",
+      "category": "clear",
+      "question": "统计SP州各城市的卖家数，返回卖家数最多的10个城市，并列时按城市名升序排列。"
+    },
+    {
+      "id": "ambiguous_016",
+      "category": "ambiguous",
+      "question": "按时间段统计一下平台的订单量，看看各个时间段分别有多少笔订单。"
+    },
+    {
+      "id": "edge_017",
+      "category": "edge",
+      "question": "商品件数最多的 10 个卖家是哪些？"
+    },
+    {
+      "id": "clear_025",
+      "category": "clear",
+      "question": "统计有订单明细的卖家的去重订单数，返回订单数最多的10个卖家及其所在州，并列时按卖家ID升序排列。"
+    },
+    {
+      "id": "edge_015",
+      "category": "edge",
+      "question": "各品类的订单商品明细条数分别是多少？"
+    }
+  ],
+  "offline_input_lengths": {
+    "warmup": {
+      "message_characters": [
+        4074,
+        4084
+      ],
+      "message_utf8_bytes": [
+        5676,
+        5698
+      ]
+    },
+    "measured": {
+      "message_characters": [
+        4072,
+        4075,
+        4075,
+        4079,
+        4082,
+        4088,
+        4096,
+        4099,
+        4104,
+        4106,
+        4144,
+        4344
+      ],
+      "message_utf8_bytes": [
+        5670,
+        5671,
+        5673,
+        5679,
+        5700,
+        5718,
+        5721,
+        5734,
+        5760,
+        5764,
+        5814,
+        6234
+      ]
+    }
+  },
+  "generation": {
+    "seed": 42,
+    "temperature": 0.0,
+    "max_tokens": 128,
+    "timeout_s": 60.0,
+    "max_retries": 0,
+    "stream_usage": true
+  },
+  "load": {
+    "concurrency": [
+      1,
+      2,
+      4
+    ],
+    "repetitions": 2,
+    "quiet_s": 61,
+    "gateway_rpm_limit": 20
+  },
+  "arms": {
+    "local": {
+      "base_url": "http://127.0.0.1:8014/v1",
+      "model": "Qwen2.5-Coder-7B-Instruct-Q4_K_M-LOT",
+      "thinking_style": "none",
+      "context_limit": 2048
+    },
+    "gateway": {
+      "base_url": "http://aigw.dlut.edu.cn/v1",
+      "model": "DeepSeek-V4-Flash-0731-W8A8",
+      "thinking_style": "chat_template"
+    }
+  }
+}

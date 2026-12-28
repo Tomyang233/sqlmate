@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, TypeGuard
 
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.agent.clarify.loop import FirstTurn
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot
 
 if TYPE_CHECKING:

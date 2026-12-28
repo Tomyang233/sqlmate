@@ -479,6 +479,29 @@ def test_staged_resume_matches_single_call_without_rerunning_first_turn(monkeypa
     assert staged_payload == callback_payload
 
 
+def test_generate_turn_forwards_exec_limits_only_when_configured(monkeypatch):
+    calls = []
+
+    def fake(sql, **kwargs):
+        calls.append((sql, kwargs))
+        return _result([(1,)])
+
+    monkeypatch.setattr(loop_module, "execute_sql", fake)
+    _patch_detect(monkeypatch, _no_clarify())
+    monkeypatch.setattr(loop_module, "generate_sql", _RecordingGenerator())
+
+    run_clarification("销售总额是多少？", answer_callback=lambda q: "x")
+    run_clarification(
+        "销售总额是多少？", answer_callback=lambda q: "x",
+        statement_timeout_ms=300, max_rows=20,
+    )
+
+    assert calls == [
+        ("SELECT 1", {}),
+        ("SELECT 1", {"statement_timeout_ms": 300, "max_rows": 20}),
+    ]
+
+
 def test_staged_resume_replays_terminal_first_turn_without_regeneration(monkeypatch):
     """首轮已终态时续跑直接复用结果，不触发任何额外生成。"""
     _patch_detect(monkeypatch, _no_clarify())

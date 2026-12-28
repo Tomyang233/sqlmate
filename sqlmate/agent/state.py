@@ -19,7 +19,7 @@ _TRANSITIONS = {
     AgentPhase.DETECTING: {AgentPhase.GENERATING},
     AgentPhase.CLARIFYING: {AgentPhase.GENERATING, AgentPhase.FINISHED},
     AgentPhase.GENERATING: {AgentPhase.EXECUTING, AgentPhase.CLARIFYING, AgentPhase.FINISHED},
-    AgentPhase.EXECUTING: {AgentPhase.CLARIFYING, AgentPhase.FIXING, AgentPhase.FINISHED},
+    AgentPhase.EXECUTING: {AgentPhase.GENERATING, AgentPhase.CLARIFYING, AgentPhase.FIXING, AgentPhase.FINISHED},
     AgentPhase.FIXING: {AgentPhase.EXECUTING, AgentPhase.FINISHED},
     AgentPhase.FINISHED: set(),
 }

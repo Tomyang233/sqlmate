@@ -33,8 +33,9 @@ from sqlmate.agent.state import AgentPhase, AgentState
 from sqlmate.agent.clarify.detect import DetectionResult, detect_ambiguity
 from sqlmate.agent.generate import generate_sql
 from sqlmate.agent.turn import run_turn
-from sqlmate.agent.planning import PlanningLimits, PlanningUsage, plan_query
-from sqlmate.agent.planning_trace import PlanningTrace
+from sqlmate.agent.planning.loop import FALLBACK_RESERVE_FRACTION, PlanningLimits, PlanningUsage, plan_query
+from sqlmate.agent.planning.fallback import run_planning_fallback
+from sqlmate.agent.planning.trace import PlanningTrace
 
 CLARIFY_LOOP_VERSION = "v2"
 MAX_TURNS = 2  # 一轮基线生成 + 最多一轮澄清后重生成
@@ -73,6 +74,7 @@ class ClarifyTurn:
             "asked_slot": self.asked_slot,
             "options": [option.to_dict() for option in self.options],
             **({"knowledge": self.knowledge} if self.knowledge is not None else {}),
+            **({"planning": self.planning} if self.planning is not None else {}),
             "answer": self.answer,
             "sql": self.sql,
             "execution_ok": self.execution_ok,
@@ -260,6 +262,7 @@ def run_first_turn(
             detection = None
 
     planning_usage = PlanningUsage() if planning_limits is not None else None
+    detected = detection is not None and detection.should_clarify
 
     # 2. 基线生成（turn 1，无澄清）—— 始终执行，对应 EX@first
     base_turn = _generate_turn(
@@ -279,10 +282,10 @@ def run_first_turn(
         planning_limits=planning_limits,
         planning_usage=planning_usage,
         allow_planning_clarification=max_turns > 1,
+        clarification_pending=bool(detected and detection and detection.slot and max_turns > 1),
     )
 
     # 3. 不追问 / 达到轮次上限 / 缺槽位 → 首轮即终态
-    detected = detection is not None and detection.should_clarify
     if not detected and base_turn.planning_slot is None:
         reason = TERM_DEGRADED if planning_usage is not None and not base_turn.execution_ok else TERM_NO_CLARIFY
         return FirstTurn(
@@ -440,6 +443,7 @@ def _generate_turn(
     planning_limits: PlanningLimits | None = None,
     planning_usage: PlanningUsage | None = None,
     allow_planning_clarification: bool = False,
+    clarification_pending: bool = False,
 ) -> ClarifyTurn:
     """生成并执行一轮；EX 由评测适配层计算，生成异常记为 llm_error。"""
     exec_kwargs: ExecKwargs = {}
@@ -450,14 +454,28 @@ def _generate_turn(
     execute: Callable[[str], SandboxResult] = (
         execute_sql if not exec_kwargs else lambda sql: execute_sql(sql, **exec_kwargs)
     )
+    started = time.monotonic()
     knowledge = knowledge_lookup(question, clarification) if knowledge_lookup is not None else None
+
+    def generate(active_model):
+        return generate_sql(
+            question, active_model, customer_unique_id=customer_unique_id,
+            business_semantics=business_semantics, clarification=clarification,
+            **({"knowledge": knowledge} if knowledge is not None else {}),
+        )
+
     if planning_limits is not None and planning_usage is not None:
         state.transition(AgentPhase.GENERATING)
-        started = time.monotonic()
+        elapsed_before = planning_usage.elapsed_s
+        deadline = started + max(0, planning_limits.timeout_s - elapsed_before)
+        planning_usage.elapsed_s += time.monotonic() - started
+        planner_limits = planning_limits.model_copy(update={
+            "timeout_s": planning_limits.timeout_s * (1 - FALLBACK_RESERVE_FRACTION),
+        })
         previous = planning_usage.tokens() or {}
         trace = PlanningTrace()
         planned = plan_query(
-            question, limits=planning_limits, usage=planning_usage, model=model,
+            question, limits=planner_limits, usage=planning_usage, model=model,
             customer_unique_id=customer_unique_id, business_semantics=business_semantics,
             clarification=clarification, allow_clarification=allow_planning_clarification,
             knowledge=knowledge,
@@ -467,26 +485,43 @@ def _generate_turn(
             trace=trace,
         )
         execution = planned.execution
+        sql = planned.sql
+        error = None if execution is not None else f"planning_{planned.reason}"
+        knowledge_trace = knowledge.trace() if knowledge is not None else None
         tokens = {
             name: count - previous.get(name, 0)
             for name, count in (planning_usage.tokens() or {}).items()
         }
+        fallback_trace = None
+        if execution is None and planned.slot is None and not clarification_pending:
+            fallback, fallback_trace = run_planning_fallback(
+                question, model, generate=generate, state=state, deadline=deadline,
+                execute=lambda sql: execute_sql(sql, **exec_kwargs, deadline=deadline),
+                max_repairs=max(0, planning_limits.max_revisions - planning_usage.revisions),
+                customer_unique_id=customer_unique_id, business_semantics=business_semantics,
+                clarification=clarification, knowledge=knowledge,
+            )
+            planning_usage.revisions += fallback_trace["repair_count"]
+            for field, count in (fallback_trace["tokens"] or {}).items():
+                tokens[field] = tokens.get(field, 0) + count
+            if fallback is not None and fallback.generation is not None:
+                sql, execution, error = fallback.generation.sql, fallback.execution, fallback.error_code
+                knowledge_trace = fallback.generation.knowledge or knowledge_trace
+                if execution is not None and not execution.ok:
+                    execution = replace(execution, error_message=None)
+        elapsed = time.monotonic() - started
+        planning_usage.elapsed_s = elapsed_before + elapsed
         return ClarifyTurn(
             turn=turn_no, asked_slot=asked_slot, options=options, answer=answer,
-            sql=planned.sql, execution_ok=execution is not None, ex=None, execution=execution,
-            error_code=None if execution is not None else f"planning_{planned.reason}",
-            latency_s=time.monotonic() - started, tokens=tokens if any(tokens.values()) else None,
-            knowledge=knowledge.trace() if knowledge is not None else None,
+            sql=sql, execution_ok=execution is not None and execution.ok, ex=None, execution=execution,
+            error_code=error, latency_s=elapsed, tokens=tokens if any(tokens.values()) else None,
+            knowledge=knowledge_trace,
             planning_slot=planned.slot,
-            planning=trace.finish(planned, planning_usage),
+            planning=trace.finish(planned, planning_usage, fallback=fallback_trace),
         )
 
     runtime = run_turn(
-        lambda: generate_sql(
-            question, model, customer_unique_id=customer_unique_id,
-            business_semantics=business_semantics, clarification=clarification,
-            **({"knowledge": knowledge} if knowledge is not None else {}),
-        ),
+        lambda: generate(model),
         execute=execute, state=state,
     )
     generation, pred = runtime.generation, runtime.execution

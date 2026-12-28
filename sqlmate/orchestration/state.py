@@ -19,7 +19,7 @@ from sqlmate.agent.clarify.protocol import (
     parse_question,
 )
 from sqlmate.agent.state import AgentPhase
-from sqlmate.agent.planning import PlanningUsage
+from sqlmate.agent.planning.loop import PlanningUsage
 from sqlmate.execution.sandbox import SandboxResult
 
 
@@ -59,8 +59,6 @@ def decode_execution(payload: dict[str, Any] | None) -> SandboxResult | None:
 def encode_turn(turn: ClarifyTurn) -> dict[str, Any]:
     payload = turn.to_dict()
     payload["execution"] = encode_execution(turn.execution)
-    if turn.planning is not None:
-        payload["planning"] = turn.planning
     return payload
 
 

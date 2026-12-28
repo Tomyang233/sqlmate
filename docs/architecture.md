@@ -61,6 +61,12 @@ sqlmate/
 │   │   ├── detect.py           盲检测与候选结果分歧判定
 │   │   ├── context.py          当前歧义点与最新回答的白名单 prompt
 │   │   └── loop.py             检测、作答回调、重生成与回退
+│   ├── planning/
+│   │   ├── loop.py             多步规划与候选选择
+│   │   ├── tools.py            规划工具与调用契约
+│   │   ├── retry.py            有界模型请求重试
+│   │   ├── trace.py            规划轨迹
+│   │   └── fallback.py         无候选时的基线生成与修复
 │   ├── state.py                显式状态与合法转移
 │   ├── turn.py                 单轮生成、执行与运行事实
 │   └── repair/

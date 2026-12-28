@@ -409,3 +409,7 @@ EX 判定可复现（temperature=0、固定 seed）；11 条 M2 靶集冒烟中�
 
 执行细节：[澄清协议与运行入口](../plans/stage-4-clarification.md)。
 
+## 后续记录的检测边界
+
+- [已验] `ambiguous_013` 的两种时间解释在该客户数据上结果相等，按「无分歧不追问」不检测。
+- [已验] `ambiguous_025` 被检测为 `amount_basis`，数据集标注为 `sales_amount`，oracle 判 `wrong_slot` 后回退。

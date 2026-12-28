@@ -1,0 +1,95 @@
+{
+  "version": 5,
+  "base_full_pair_id": "bda2a410bc573dae6c74064fc05d758b1dd3d6216c70c4fffd269b63e5373129",
+  "qualifying_smoke": {
+    "directory": "artifacts/runs/v2-planning-probe-route-smoke-20261227-163326",
+    "artifacts_sha256": {
+      "smoke/run.json": "26d17cb5f163cf0395161c85e4d64c97326c11ef42ffeb71ece197a1f2bce922",
+      "diagnostics/run.json": "1fdd95790155017aeaad50856ce36453ec77d2dc837d27c3da012212b2cc384d",
+      "probe-audit.jsonl": "fd1f3e17f7c248dd94940c0f3a23e014e1281d795f786c372f3bfc0f53abe3a1",
+      "comparison.md": "0b97862409633c30df080f67cb05fa6723e539247d6071bcd8bd1d84f3fada80"
+    }
+  },
+  "probe_routes_sha256": "54167112ed82184c4c535f3f7ef28328a33a46a4ca697546f6e076eb6d77a5c3",
+  "model_http_pacing_rpm": 20,
+  "gates": {
+    "edge_execution": "no_regressions",
+    "overall_ex": "non_decrease",
+    "edge_ex": "non_decrease",
+    "token_growth": 0.2,
+    "p95_wall_growth": 0.25,
+    "complete_usage": true,
+    "no_model_errors": true,
+    "complete_pairing": true,
+    "overall_execution": "non_decrease"
+  },
+  "planning_runtime": {
+    "prompt_sha256": {
+      "system_prompt": "3cf35cb1685da0c6fa221fc9ee65afea275c4aaf1e54748287bb8f153b39b1a0",
+      "qualified_column_hint": "b1c7a27307c76b086c44e8c009f20e58b55f53e601cbe81a1f44f71e2bc91ff0",
+      "order_alias_hint": "c162bbb6d453769bb8c98eff13aaab5219ec854b79267b5a23664b3d9b0270de",
+      "unclassified_hint": "08862187a26ee898a595c878386ed729aaaaee9854208884485da64e9cceabfe",
+      "output_label_hint": "9bc964203c51bce2c87ce0b58587f60b217dfedb766d732b89c0311f46083054",
+      "clarification_allowed": "5b7336bc865161cb42d70447ac0c207abbeb267c6535cf5ae584a88d0ad20cb3",
+      "clarification_disabled": "a3af159079beaef919ecacf88d551c749b744375740d53faf13f0ba2d8019fc3",
+      "observation_prefix": "5b7eb93330a68a160275f372d20e7cfc84b18758445d9b3ec3f0fb25e3444455"
+    },
+    "probe_routing": {
+      "version": "1",
+      "max_required": 3,
+      "rules": [
+        {
+          "rule_id": "category_null_policy",
+          "version": "1"
+        },
+        {
+          "rule_id": "purchase_date",
+          "version": "1"
+        },
+        {
+          "rule_id": "delivery_date",
+          "version": "1"
+        },
+        {
+          "rule_id": "estimated_delivery_date",
+          "version": "1"
+        },
+        {
+          "rule_id": "approval_date",
+          "version": "1"
+        },
+        {
+          "rule_id": "shipping_date",
+          "version": "1"
+        },
+        {
+          "rule_id": "shipping_deadline",
+          "version": "1"
+        },
+        {
+          "rule_id": "order_activity_date",
+          "version": "1"
+        }
+      ]
+    },
+    "column_not_found_feedback": "candidate_scope_v1",
+    "output_label_validation": "explicit_case_v1",
+    "no_candidate_fallback": {
+      "version": 1,
+      "reserve_fraction": 0.3333333333333333,
+      "repair_rule": "reuse_remaining_revision_budget"
+    },
+    "model_call": {
+      "max_retries": 3,
+      "retry_policy": "openai_transient_with_planning_deadline_v1",
+      "sdk_retries_per_attempt": 0,
+      "timeout_cap_s": 60.0,
+      "timeout_rule": "min(timeout_cap_s, remaining_planning_wall_s)",
+      "max_output_tokens": 1024,
+      "prompt_reserve_bytes": 128,
+      "output_rule": "min(max_output_tokens, remaining_planning_tokens_after_prompt_reserve)",
+      "streaming": false,
+      "enable_thinking": false
+    }
+  }
+}

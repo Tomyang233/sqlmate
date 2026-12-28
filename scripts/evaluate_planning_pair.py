@@ -6,15 +6,18 @@ from collections import Counter
 import json
 import math
 import os
+import statistics
 from pathlib import Path
+from typing import Any
 
 from scripts.compare_runs import paired_counts
 from scripts.evaluate_rag_pair import (
     DATASET, REFERENCE, RUN_OPTIONS, V1_DEV_SHA256, llm_error_items, percentile95, read_json, token_cost, total,
 )
-from sqlmate.agent.planning import PlanningLimits
-from sqlmate.agent.planning_tools import TOOL_CONTRACT_VERSION
-from sqlmate.agent.planning_trace import TRACE_VERSION
+from sqlmate.agent.planning.loop import PlanningLimits, planning_runtime_config
+from sqlmate.agent.planning.fallback import FALLBACK_TIMEOUT
+from sqlmate.agent.planning.tools import TOOL_CONTRACT_VERSION
+from sqlmate.agent.planning.trace import TRACE_VERSION
 from sqlmate.evaluation.artifacts import _build_meta, sha256_file, sha256_text
 from sqlmate.evaluation.dataset.dataset import load_samples
 from sqlmate.evaluation.dataset.dataset import content_sha256
@@ -35,6 +38,60 @@ FULL_COUNTS = {
 
 def gold_digest(items: dict) -> str:
     return sha256_text(json.dumps({key: row["gold"] for key, row in items.items()}, sort_keys=True))
+
+
+# 历史冻结计划保留当时的污染判定。
+INFRA_TERMINALS = frozenset({"time_budget", "tool_timeout", "model_error"})
+INFRA_ERROR_CODES = frozenset({
+    "planning_time_budget", "planning_tool_timeout", "planning_model_error",
+})
+LEGACY_FAILURE_POLICY = "legacy"
+EXTERNAL_FAILURE_POLICY = "external-only-v2"
+EXTERNAL_TERMINALS = frozenset({"model_error", "tool_connection_error"})
+EXTERNAL_ERROR_CODES = frozenset({"planning_model_error", "planning_tool_connection_error", "connection_error"})
+LOCAL_LIMITS = frozenset({
+    "time_budget", "step_budget", "token_budget", "tool_budget", "revision_budget", "tool_timeout", "timeout",
+    FALLBACK_TIMEOUT.removeprefix("planning_"),
+})
+
+
+def _item_reasons(item: dict[str, Any]) -> list[str]:
+    reasons = []
+    for attempt in item.get("attempts") or []:
+        reasons.append(attempt.get("error_code"))
+        planning = attempt.get("planning") or {}
+        terminal = planning.get("terminal") or {}
+        reasons.append(terminal.get("reason"))
+        fallback = planning.get("fallback") or {}
+        reasons.extend(call.get("error_code") for call in fallback.get("attempts", ()))
+        if fallback.get("stop_reason") == "time_budget":
+            reasons.append(FALLBACK_TIMEOUT)
+    reasons.append((item.get("final") or {}).get("error_code"))
+    return list(dict.fromkeys(reason for reason in reasons if reason))
+
+
+def item_infra_reasons(item: dict[str, Any], policy: str = LEGACY_FAILURE_POLICY) -> list[str]:
+    """按运行冻结的口径读取基础设施故障证据。"""
+    if policy == EXTERNAL_FAILURE_POLICY:
+        allowed = EXTERNAL_TERMINALS | EXTERNAL_ERROR_CODES
+        reasons = _item_reasons(item)
+        return [reason for reason in reasons if reason in allowed or reason.startswith("llm_error")]
+    elif policy == LEGACY_FAILURE_POLICY:
+        allowed = INFRA_TERMINALS | INFRA_ERROR_CODES
+    else:
+        raise ValueError(f"未知的故障判定口径：{policy}")
+    return [reason for reason in _item_reasons(item) if reason in allowed]
+
+
+def infra_failures(
+    items: dict[str, dict[str, Any]], policy: str = LEGACY_FAILURE_POLICY,
+) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {key: ["llm_error"] for key in llm_error_items(items)}
+    for key, item in items.items():
+        extra = [reason for reason in item_infra_reasons(item, policy) if reason not in found.get(key, ())]
+        if extra:
+            found.setdefault(key, []).extend(extra)
+    return found
 
 
 
@@ -128,16 +185,22 @@ def check_database(settings: Settings, plan: dict) -> None:
         raise ValueError("目标库表行数与冻结全量库不一致")
 
 
-def load_arm(path: Path, plan: dict, pair_id: str, stage: str) -> tuple[dict, dict]:
-    meta = read_json(path / "run.json")
+def validate_arm_meta(meta: dict, plan: dict, pair_id: str, stage: str) -> None:
     validate_meta(meta, plan)
     if (
-        meta.get("history") != "completed" or meta.get("stage") != stage
+        meta.get("stage") != stage
         or meta.get("planning_pair_id") != pair_id or meta.get("knowledge") is not None
         or meta.get("planning_pair_fast_model") != plan["fast_model"]
         or meta.get("planning") != (plan["planning"] if stage == ARMS[1] else {"enabled": False})
     ):
-        raise ValueError(f"{stage} 未完成或与冻结的配对开关不一致")
+        raise ValueError(f"{stage} 已有其他运行或与冻结的 Planning 配置不一致")
+
+
+def load_arm(path: Path, plan: dict, pair_id: str, stage: str) -> tuple[dict, dict]:
+    meta = read_json(path / "run.json")
+    validate_arm_meta(meta, plan, pair_id, stage)
+    if meta.get("history") != "completed":
+        raise ValueError(f"{stage} 未完成")
     items = {}
     for line in (path / "items.jsonl").read_text(encoding="utf-8").splitlines():
         item = json.loads(line)
@@ -174,22 +237,36 @@ def trace_cost(item: dict) -> dict:
     terms = [trace["terminal"] for trace in traces]
     budget = terms[-1]["budget"]
     steps = [step for trace in traces for step in trace["steps"]]
-    if [step["step"] for step in steps] != list(range(1, budget["steps"] + 1)):
+    if [step["step"] for step in steps] != list(range(1, len(steps) + 1)):
         raise ValueError(f"{replay['sample_id']} 的规划步骤不连续")
+    if sum(step.get("source") != "required_probe" for step in steps) != budget["steps"]:
+        raise ValueError(f"{replay['sample_id']} 的模型决策轨迹与累计预算不一致")
     if sum(bool(step.get("tool", {}).get("dispatched")) for step in steps) != budget["tool_calls"]:
         raise ValueError(f"{replay['sample_id']} 的工具轨迹与累计预算不一致")
     for turn, trace in zip(replay["turns"], traces, strict=True):
-        selected = trace["terminal"]["selected_step"]
+        terminal = trace["terminal"]
+        selected = terminal["selected_step"]
         candidates = {step["step"]: step["candidate_sql"] for step in trace["steps"] if "candidate_sql" in step}
-        if (selected is None and turn["sql"]) or (selected is not None and candidates.get(selected) != turn["sql"]):
+        if terminal["selection"] == "baseline_fallback":
+            fallback = trace.get("fallback") or {}
+            attempts = fallback.get("attempts") or []
+            index = fallback.get("selected_attempt")
+            reproduced_sql = "" if index is None else (
+                attempts[index - 1]["sql"] if type(index) is int and 1 <= index <= len(attempts) else None
+            )
+            if selected is not None or not attempts or reproduced_sql != turn["sql"]:
+                raise ValueError(f"{replay['sample_id']} 的回退终态 SQL 无法追溯")
+        elif (selected is None and turn["sql"]) or (selected is not None and candidates.get(selected) != turn["sql"]):
             raise ValueError(f"{replay['sample_id']} 的终态 SQL 无法追溯")
+    fallbacks = [trace["fallback"] for trace in traces if "fallback" in trace]
     return {
         "steps": budget["steps"], "tool_calls": budget["tool_calls"],
         "reasons": [term["reason"] for term in terms],
-        "fallback": any(term["selection"] == "fallback" for term in terms)
+        "fallback": any(term["selection"] in {"fallback", "baseline_fallback"} for term in terms)
         or item["clarify"]["terminated_reason"] == "degraded",
-        "missing_tokens": budget["token_usage_missing"],
-        "model_tokens": budget["total_tokens"],
+        "missing_tokens": budget["token_usage_missing"] or any(fallback["token_usage_missing"] for fallback in fallbacks),
+        "model_tokens": budget["total_tokens"] + sum((fallback["tokens"] or {}).get("total_tokens", 0)
+                                                     for fallback in fallbacks),
         "model_error": any(term["reason"] == "model_error" for term in terms),
         "model_error_categories": [
             step.get("model_error_category", "unknown")
@@ -241,10 +318,24 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
     base_wall, exp_wall = [percentile95([row[arm]["wall_s"] for row in rows]) for arm in ("control", "planning")]
     token_growth = exp_tokens / base_tokens - 1 if base_tokens and exp_tokens is not None else None
     wall_growth = exp_wall / base_wall - 1
-    bad = sorted(set(llm_error_items(base) + llm_error_items(exp)) | {row["id"] for row in rows if row["trace"]["model_error"]})
+    policy = plan.get("failure_policy", LEGACY_FAILURE_POLICY)
+    external_only = policy == EXTERNAL_FAILURE_POLICY
+    reasons_by_id: dict[str, list[str]] = {}
+    for source in (infra_failures(base, policy), infra_failures(exp, policy)):
+        for key, reasons in source.items():
+            reasons_by_id.setdefault(key, []).extend(reasons)
+    bad = sorted(reasons_by_id)
+    valid = not bad
+    infra_reason_counts = Counter(reason for reasons in reasons_by_id.values() for reason in reasons)
     config = plan["gates"]
     edge_rule = config.get("edge_execution", "strict_increase")
-    if edge_rule == "non_decrease":
+    if edge_rule == "no_regressions":
+        edge_gate = not any(
+            row["edge"] and row["control"]["execution_ok"] and not row["planning"]["execution_ok"]
+            for row in rows
+        )
+        edge_name = "无 edge 执行对转错"
+    elif edge_rule == "non_decrease":
         edge_gate = edge["planning"]["execution_ok"] >= edge["control"]["execution_ok"]
         edge_name = "edge 执行成功率不退"
     elif edge_rule == "strict_increase":
@@ -258,10 +349,12 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
         "总 token 增量达标": token_growth is not None and token_growth <= config["token_growth"],
         "墙钟 P95 增量达标": wall_growth <= config["p95_wall_growth"],
         "完整配对与可追溯终态": True,
-        "无模型调用故障污染": not bad,
+        ("无外部调用故障污染" if external_only else "无超时或模型故障污染"): valid,
     }
     if config.get("edge_ex") == "non_decrease":
         gates["edge EX 不退"] = edge["planning"]["ex"] >= edge["control"]["ex"]
+    if config.get("overall_execution") == "non_decrease":
+        gates["总体执行成功率不退"] = overall["planning"]["execution_ok"] >= overall["control"]["execution_ok"]
     if config.get("complete_usage"):
         gates["模型用量完整"] = (
             exp_tokens is not None and base_tokens is not None
@@ -271,6 +364,16 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
     high_wall = sorted(rows, key=lambda row: row["planning"]["wall_s"], reverse=True)[:5]
     high_tokens = sorted(rows, key=lambda row: row["planning"]["tokens"] or 0, reverse=True)[:5]
     reason_counts = Counter(reason for row in rows for reason in row["trace"]["reasons"])
+    latency_stats = {
+        arm: {
+            "calls": len(values), "p50": statistics.median(values),
+            "p95": percentile95(values), "max": max(values),
+        }
+        for arm, values in (
+            (arm, [float(attempt.get("latency_s") or 0) for item in arm_items.values() for attempt in item["attempts"]])
+            for arm, arm_items in (("control", base), ("planning", exp))
+        ) if values
+    }
     metrics = {
         "pair_id": pair_id, "overall": overall, "edge": edge, "gates": gates,
         "tokens": [base_tokens, exp_tokens], "token_growth": token_growth,
@@ -286,16 +389,58 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
             (item.get("repair") or {}).get("stop_reason") for item in base.values()
         )),
         "fallback_items": sum(row["trace"]["fallback"] for row in rows),
-        "regressed_ids": losers, "model_error_ids": bad,
+        "valid": valid, "infra_error_ids": bad,
+        "infra_reason_counts": dict(infra_reason_counts),
+        "model_latency_s": latency_stats,
+        "regressed_ids": losers,
+        "model_error_ids": sorted({row["id"] for row in rows if row["trace"]["model_error"]}),
         "model_error_categories": dict(Counter(
             category for row in rows for category in row["trace"]["model_error_categories"]
         )),
         "highest_wall": [row["id"] for row in high_wall],
         "highest_tokens": [row["id"] for row in high_tokens if row["planning"]["tokens"] is not None],
     }
+    fault_label = "外部调用故障" if external_only else "超时或网关故障"
+    if external_only:
+        metrics["failure_policy"] = policy
+        metrics["local_limit_counts"] = {
+            arm: dict(Counter(
+                reason for item in items.values()
+                for reason in sorted({code.removeprefix("planning_") for code in _item_reasons(item)} & LOCAL_LIMITS)
+            ))
+            for arm, items in (("control", base), ("planning", exp))
+        }
     (directory / "planning-pair-summary.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
     (directory / "planning-pairs.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
-    lines = ["# v2.2.4 配对评测", "", "| 分组 | 样本量 | 执行成功 对照 → 实验 | EX 对照 → 实验 | 错转对 | 对转错 |",
+    if not valid:
+        (directory / "invalid-run.json").write_text(json.dumps(
+            {
+                "reason": f"{fault_label}污染，本轮判为无效",
+                "sample_count": len(bad),
+                "sample_ids": bad,
+                "causes": {key: reasons_by_id[key] for key in bad},
+            },
+            ensure_ascii=False, indent=2,
+        ) + "\n", encoding="utf-8")
+    validity = (
+        f"有效（0 条{fault_label}）" if valid
+        else f"无效，{len(bad)}/{len(rows)} 条出现{fault_label}（原因 {dict(infra_reason_counts)}）"
+    )
+    latency_text = "；".join(
+        f"{arm} P50 {stat['p50']:.1f}s / P95 {stat['p95']:.1f}s / max {stat['max']:.1f}s"
+        for arm, stat in latency_stats.items()
+    ) or "无有效记录"
+    scope = plan.get("scope")
+    smoke = scope == "dev_smoke"
+    title = {
+        "dev_smoke": "# Planning v3 双臂 smoke",
+        "dev_full": f"# Planning v{plan.get('retest_version', 4)} dev 140 全量配对",
+    }.get(scope, "# v2.2.4 配对评测")
+    lines = [title, "", f"- 运行有效性：{validity}", ""]
+    if smoke:
+        lines += [f"每臂 {len(rows)} 道预先固定的 dev 题。验收门仅用于本次 smoke。", ""]
+    lines += [
+             "| 分组 | 样本量 | 执行成功 对照 → 实验 | EX 对照 → 实验 | 错转对 | 对转错 |",
              "|---|---:|---:|---:|---:|---:|"]
     for label, values in (("总体", overall), ("edge", edge)):
         left, right = values["control"], values["planning"]
@@ -308,18 +453,32 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
     token_change = f"{token_growth:+.2%}" if token_growth is not None else "无法判定（缺少模型用量）"
     lines += ["", f"- 总 token {base_tokens} → {exp_tokens}，增量 {token_change}。",
               f"- 墙钟 P95 {base_wall:.3f}s → {exp_wall:.3f}s，增量 {wall_growth:+.2%}。",
+              f"- 两臂单轮耗时（不同时间窗，仅作可比性参考）：{latency_text}。",
               f"- 规划 {metrics['steps']} 步，工具 {metrics['tool_calls']} 次，回退 {metrics['fallback_items']} 题。",
               f"- 终止分布 {dict(reason_counts)}。",
               f"- 澄清终态分布 {metrics['clarification_outcomes']}，对照 M3 停止分布 {metrics['control_repair_stops']}。",
               f"- 对转错 {losers or '无'}。",
               f"- 实验墙钟最高 {metrics['highest_wall']}，token 最高 {metrics['highest_tokens']}。",
-              f"- 模型故障 {bad or '无'}，规划异常分类 {metrics['model_error_categories']}。", "", "## 验收门", "",
-              *(f"- {'通过' if value else '未通过'} · {name}" for name, value in gates.items()), "",
-              "逐题明细见 [planning-pairs.jsonl](planning-pairs.jsonl)。", ""]
-    if not all(gates.values()):
-        lines += ["保持 Planning 默认关闭。复验使用同一冻结配置和 dev 140。模型故障须先排除，预算或收益门失败须另冻方案。", ""]
+              f"- {fault_label} {bad or '无'}，规划异常分类 {metrics['model_error_categories']}。"]
+    if external_only:
+        lines.append(f"- 自身预算和沙箱限时 {metrics['local_limit_counts']}，按原终态计入 EX、执行成功率和墙钟 P95。")
+    lines += ["", "## 验收门", ""]
+    if valid:
+        lines += [
+            *(f"- {'通过' if value else '未通过'} · {name}" for name, value in gates.items()), "",
+            "逐题明细见 [planning-pairs.jsonl](planning-pairs.jsonl)。", "",
+        ]
+        if not all(gates.values()) and not smoke:
+            lines += ["保持 Planning 默认关闭。复验使用同一冻结配置和 dev 140。预算或收益门失败须另冻方案。", ""]
+    else:
+        lines += [
+            f"本轮因{fault_label}无效，验收门均不判定。",
+            "先排除基础设施影响：运行入口会把故障题归档到 `contaminated-items.jsonl` 并从 items.jsonl 剔除，"
+            "再在同一目录用 `--resume` 只补跑这些题；也可换新目录重跑。",
+            "", "逐题明细见 [planning-pairs.jsonl](planning-pairs.jsonl)。", "",
+        ]
     (directory / "planning-pair-report.md").write_text("\n".join(lines), encoding="utf-8")
-    return all(gates.values())
+    return valid and all(gates.values())
 
 
 def apply_frozen_fast_model(plan: dict) -> None:
@@ -355,6 +514,8 @@ def main() -> int:
             verify_frozen_inputs(plan)
             apply_frozen_fast_model(plan)
             settings = get_settings()
+            if planning_runtime_config(settings) != plan["planning"].get("runtime"):
+                raise ValueError("Planning 运行配置与冻结计划不一致，请使用新冻结计划")
             preview = _build_meta("preview", DATASET, 140, ARMS[0], "dev", None, settings=settings, **RUN_OPTIONS)
             if not settings.llm_api_key.get_secret_value():
                 raise ValueError("请显式注入 LLM_API_KEY")
@@ -383,6 +544,7 @@ def main() -> int:
                 if previous is None or previous.get("history") != "completed":
                     evaluate_file(DATASET, split="dev", stage=stage, save=True, run_dir=arm,
                                   resume=previous is not None, planning=stage == ARMS[1],
+                                  expected_planning_runtime=plan["planning"]["runtime"] if stage == ARMS[1] else None,
                                   planning_pair_id=pair_id, **RUN_OPTIONS)
                 load_arm(arm, plan, pair_id, stage)
             check_database(settings, plan)

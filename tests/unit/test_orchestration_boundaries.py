@@ -36,8 +36,8 @@ def test_evaluation_and_agent_never_import_graph_orchestration() -> None:
 
 def test_planning_runtime_has_no_evaluation_inputs() -> None:
     runtime_paths = [
-        SQLMATE_DIR / "agent/planning.py",
-        SQLMATE_DIR / "agent/planning_tools.py",
+        SQLMATE_DIR / "agent/planning/loop.py",
+        SQLMATE_DIR / "agent/planning/tools.py",
         SQLMATE_DIR / "orchestration/graph.py",
     ]
     for path in runtime_paths:

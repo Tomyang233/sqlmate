@@ -9,7 +9,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
-# pytest 临时目录（本地 basetemp 会落在仓库根）
+# pytest 临时结果保留在专用目录
+.pytest-tmp/*
+!.pytest-tmp/.gitkeep
+# 兼容旧版临时目录
 pytest-of-*/
 
 # IDE

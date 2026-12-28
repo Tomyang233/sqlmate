@@ -5,14 +5,15 @@ import re
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from sqlmate.agent.planning_tools import MAX_SAMPLE_ROWS, ToolResult
+from sqlmate.agent.planning.tools import MAX_SAMPLE_ROWS, ToolResult
 
 from sqlmate.execution.sandbox import KNOWN_ERROR_CODES
 from sqlmate.execution.schema import TABLES
 from sqlmate.observability.logging import scrub
 
 if TYPE_CHECKING:
-    from sqlmate.agent.planning import PlanOutcome, PlanningUsage
+    from sqlmate.agent.planning.loop import PlanOutcome, PlanningUsage
+    from sqlmate.agent.planning_routes import ProbePlan
 
 TRACE_VERSION = 1
 _TOOLS = frozenset({"schema", "sample_values", "try_sql", "inspect_shape"})
@@ -82,17 +83,21 @@ class PlanningTrace:
     def __init__(self) -> None:
         self.steps: list[dict[str, Any]] = []
         self.selected_steps: dict[str, int] = {}
+        self.probe_plan: ProbePlan | None = None
 
-    def finish(self, outcome: PlanOutcome, usage: PlanningUsage) -> dict[str, Any]:
-        budget = asdict(usage)
+    def finish(self, outcome: PlanOutcome, usage: PlanningUsage, *, fallback: dict | None = None) -> dict[str, Any]:
+        budget = usage.budget()
         budget["elapsed_s"] = round(usage.elapsed_s, 6)
         return {
             "version": TRACE_VERSION,
             "steps": self.steps,
+            **({"probe_plan": asdict(self.probe_plan)} if self.probe_plan is not None else {}),
+            **({"fallback": fallback} if fallback is not None else {}),
             "terminal": {
                 "reason": outcome.reason,
                 "selected_step": self.selected_steps.get(outcome.sql),
                 "selection": (
+                    "baseline_fallback" if fallback is not None and fallback["attempts"] else
                     "none" if outcome.execution is None else
                     "submitted" if outcome.reason == "submitted" else
                     "clarification_baseline" if outcome.slot is not None else "fallback"

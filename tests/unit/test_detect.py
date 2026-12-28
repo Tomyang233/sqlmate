@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from sqlmate.agent.clarify import detect as detect_module
 from sqlmate.agent.clarify.detect import (
     CLASSIFIER_SYSTEM_PROMPT,
@@ -545,3 +547,13 @@ def test_transaction_amount_wording_supports_amount_basis(monkeypatch):
 
     assert result.slot == "amount_basis"
     assert result.divergent is True
+
+
+def test_classifier_latency_is_elapsed_not_sum(monkeypatch):
+    """分类器耗时是两次计时之差，不能把两个时刻相加。"""
+    ticks = iter([100.0, 101.5, 102.0, 103.0])
+    monkeypatch.setattr(detect_module.time, "perf_counter", lambda: next(ticks))
+
+    result = detect_ambiguity("订单数？", classifier=ClassifierModel('{"slot": "abstain"}'))
+
+    assert result.classifier_latency_s == pytest.approx(0.5)

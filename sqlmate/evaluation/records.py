@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..execution.sandbox import SandboxResult
-from ..agent.planning_trace import trace_sql
+from ..agent.planning.trace import trace_sql
 from .adjudication.attribution import Attribution
 from .artifacts import SCHEMA_VERSION, result_hash
 from .dataset.dataset import EvalSample

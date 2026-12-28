@@ -6,7 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from sqlmate.agent import planning
+from sqlmate.agent.planning import loop as planning
+from sqlmate.agent.planning import fallback as planning_fallback
 from sqlmate.agent.clarify import loop
 from sqlmate.agent.clarify.detect import DetectionResult
 from sqlmate.evaluation import runner
@@ -17,7 +18,7 @@ from sqlmate.evaluation.planning_replay import main, replay_item, replay_run
 from sqlmate.evaluation.records import item_from_record
 from sqlmate.evaluation.summary import summarize
 from sqlmate.execution import sandbox
-from sqlmate.settings import Settings
+from sqlmate.settings import Settings, get_settings
 
 
 @pytest.fixture
@@ -55,6 +56,7 @@ def recorded_run(tmp_path, monkeypatch):
         sandbox.SandboxResult(ok=False, error_code="timeout", error_message="raw-pg-secret"),
     ])
     monkeypatch.setattr(planning, "create_chat_model", lambda **_: gateway)
+    monkeypatch.setattr(planning_fallback, "create_chat_model", lambda **_: Mock(invoke=Mock(side_effect=TimeoutError)))
     monkeypatch.setattr(sandbox, "execute_sql", db)
     gold = Mock(return_value=good)
     monkeypatch.setattr(clarify_eval, "execute_sql", gold)
@@ -76,6 +78,7 @@ def test_run_records_success_and_clarification_fallback(recorded_run, capsys):
     assert rows[0]["planning"] == {
         "enabled": True, "tool_contract_version": "1", "trace_version": 1,
         "budget": planning.PlanningLimits().model_dump(),
+        "runtime": planning.planning_runtime_config(get_settings()),
     }
     success, fallback = rows[1:]
     assert success["final_turn"] == 1 and success["final_ex"]

@@ -23,6 +23,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from sqlmate.evaluation.adjudication.compare import compare_result_sets
 from sqlmate.execution.sandbox import ExecKwargs, SandboxResult, execute_sql
+from sqlmate.observability.model_http import model_http_phase
 from sqlmate.llm import create_chat_model
 from sqlmate.agent.clarify.protocol import (
     CLARIFICATION_SLOTS,
@@ -290,6 +291,7 @@ def parse_slot_decision(text: str) -> tuple[ClarificationSlot | None, str]:
     return None, "classifier_invalid_slot"
 
 
+@model_http_phase("clarification")
 def detect_ambiguity(
     question: str,
     *,

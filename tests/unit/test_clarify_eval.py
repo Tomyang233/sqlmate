@@ -407,8 +407,8 @@ def test_clarify_block_meta_no_clarify_uses_none_outcome():
 def test_adapter_aggregates_observed_usage_only(monkeypatch, first_tokens, second_tokens, expected):
     _patch_attribute(monkeypatch)
     turns = [
-        _turn(1, "SELECT 1", True, tokens=first_tokens, latency=0.12),
-        _turn(2, "SELECT 1", True, tokens=second_tokens, latency=0.34),
+        _turn(1, "SELECT 1", True, tokens=first_tokens, latency=0.12049),
+        _turn(2, "SELECT 1", True, tokens=second_tokens, latency=0.34049),
     ]
     result = _result(turns, final_turn=2, term=TERM_CLARIFIED)
     item = clarify_result_to_eval_item(_sample(), _gold(), result, execute=_fake_execute())

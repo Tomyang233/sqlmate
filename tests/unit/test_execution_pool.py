@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
+import psycopg
 import pytest
 from psycopg_pool import PoolTimeout
 
@@ -60,3 +63,42 @@ def test_execute_sql_maps_pool_timeout_to_connection_error(
     assert result.ok is False
     assert result.error_code == "connection_error"
     assert "连接池等待超时" in (result.error_message or "")
+
+
+class _PsycopgErrorPool:
+    """模拟数据库返回 SQLSTATE 错误。"""
+
+    def connection(self, **kwargs):
+        raise psycopg.errors.SyntaxError("  bad syntax  ")
+
+
+def test_execute_sql_maps_psycopg_error_to_structured_result(monkeypatch):
+    monkeypatch.setattr(sandbox_module, "get_pool", lambda dsn: _PsycopgErrorPool())
+
+    result = sandbox_module.execute_sql("SELECT 1", dsn=DSN)
+
+    assert isinstance(result, sandbox_module.SandboxResult)
+    assert result.ok is False
+    assert result.error_code == "syntax_error"
+    assert result.error_message == "bad syntax"
+
+
+def test_execute_sql_statement_timeout_uses_millisecond_scale(monkeypatch):
+    """剩余 1s 预算对应 statement_timeout=1000ms，不得按 1001 缩放。"""
+    pool = MagicMock()
+    pool.timeout = 10
+    cursor = pool.connection.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor.description = []
+    cursor.fetchall.return_value = []
+    monkeypatch.setattr(sandbox_module, "get_pool", lambda dsn: pool)
+    monkeypatch.setattr(sandbox_module.time, "monotonic", lambda: 99.0)
+
+    result = sandbox_module.execute_sql(
+        "SELECT 1", dsn=DSN, deadline=100.0, statement_timeout_ms=5000,
+    )
+
+    assert result.ok is True
+    assert cursor.execute.call_args_list[0].args == (
+        "SELECT set_config('statement_timeout', %s, false)",
+        ("1000",),
+    )

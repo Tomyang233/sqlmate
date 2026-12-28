@@ -30,6 +30,7 @@ def test_skip_dotenv_uses_env_and_defaults(tmp_path, monkeypatch):
 
     # 未注入的配置回落到默认值，不读 .env
     monkeypatch.delenv("LLM_FAST_MODEL")
+    monkeypatch.delenv("SQLMATE_DSN", raising=False)
     loaded = settings.Settings()
     assert loaded.llm_fast_model is None
     assert loaded.sqlmate_dsn.startswith("postgresql://olist_ro:CHANGE_ME_OLIST_RO_PW@")

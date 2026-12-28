@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     llm_enable_thinking: bool = False
     llm_temperature: float = 0.0
     llm_timeout: float = 60.0
+    llm_http_rpm: int = Field(default=20, ge=1)
     llm_max_retries: int = 3
     llm_max_tokens: int | None = None
     # 网关支持 seed，评测时尽量固定；不保证绝对确定

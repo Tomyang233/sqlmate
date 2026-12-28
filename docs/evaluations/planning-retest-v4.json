@@ -1,0 +1,18 @@
+{
+  "version": 4,
+  "base_smoke_pair_id": "1253508b8711f8ab57ef434e99abaf405cd49b1cc5882f7e5c52519073f21268",
+  "sample_count": 140,
+  "edge_count": 22,
+  "reference_gold_sha256": "f97cd4a52eedca9fd46117e369866a6bb4e23bebeaf71b24a1d852973fdd1474",
+  "arm_order": ["m2m3", "v2-planning"],
+  "gates": {
+    "edge_execution": "no_regressions",
+    "overall_ex": "non_decrease",
+    "edge_ex": "non_decrease",
+    "token_growth": 0.2,
+    "p95_wall_growth": 0.25,
+    "complete_usage": true,
+    "no_model_errors": true,
+    "complete_pairing": true
+  }
+}

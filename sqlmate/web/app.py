@@ -53,7 +53,7 @@ from sqlmate.agent.clarify.loop import (
 )
 from sqlmate.agent.clarify.protocol import ClarificationQuestion, build_question
 from sqlmate.agent.state import AgentPhase, AgentState
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.execution.snapshot import SnapshotProbeError, probe_snapshot
 from sqlmate.observability import (
     ObservabilityMiddleware,

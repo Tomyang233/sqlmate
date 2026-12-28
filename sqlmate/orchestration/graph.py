@@ -21,7 +21,7 @@ from langgraph.types import interrupt
 
 from sqlmate.agent.clarify.loop import MAX_TURNS, continue_after_choice, run_first_turn
 from sqlmate.agent.state import AgentPhase, AgentState
-from sqlmate.agent.planning import PlanningLimits
+from sqlmate.agent.planning.loop import PlanningLimits
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 
 from .state import GraphState, decode_first, encode_first, encode_result

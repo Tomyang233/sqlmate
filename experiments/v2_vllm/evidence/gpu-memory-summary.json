@@ -1,0 +1,131 @@
+{
+  "stage": "v2-vllm",
+  "snapshot_sha256": "0cae4d58afa20d0396f6eb95e4350b1b8e0905caba6ef6605c2f26476c26c363",
+  "target_interval_s": 0.2,
+  "scope": "whole device",
+  "source_run": "v2-vllm-memory-20261225T074203",
+  "windows": [
+    {
+      "concurrency": 1,
+      "gpu_index": 0,
+      "samples": 52,
+      "peak_memory_mib": 991,
+      "repetition": 1
+    },
+    {
+      "concurrency": 1,
+      "gpu_index": 1,
+      "samples": 52,
+      "peak_memory_mib": 9536,
+      "repetition": 1
+    },
+    {
+      "concurrency": 1,
+      "gpu_index": 0,
+      "samples": 44,
+      "peak_memory_mib": 994,
+      "repetition": 2
+    },
+    {
+      "concurrency": 1,
+      "gpu_index": 1,
+      "samples": 44,
+      "peak_memory_mib": 9536,
+      "repetition": 2
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 0,
+      "samples": 39,
+      "peak_memory_mib": 1013,
+      "repetition": 1
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 1,
+      "samples": 39,
+      "peak_memory_mib": 9536,
+      "repetition": 1
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 0,
+      "samples": 38,
+      "peak_memory_mib": 990,
+      "repetition": 2
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 1,
+      "samples": 38,
+      "peak_memory_mib": 9536,
+      "repetition": 2
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 0,
+      "samples": 32,
+      "peak_memory_mib": 996,
+      "repetition": 1
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 1,
+      "samples": 32,
+      "peak_memory_mib": 9536,
+      "repetition": 1
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 0,
+      "samples": 32,
+      "peak_memory_mib": 989,
+      "repetition": 2
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 1,
+      "samples": 32,
+      "peak_memory_mib": 9536,
+      "repetition": 2
+    }
+  ],
+  "peaks_by_concurrency": [
+    {
+      "concurrency": 1,
+      "gpu_index": 0,
+      "samples": 96,
+      "peak_memory_mib": 994
+    },
+    {
+      "concurrency": 1,
+      "gpu_index": 1,
+      "samples": 96,
+      "peak_memory_mib": 9536
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 0,
+      "samples": 77,
+      "peak_memory_mib": 1013
+    },
+    {
+      "concurrency": 2,
+      "gpu_index": 1,
+      "samples": 77,
+      "peak_memory_mib": 9536
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 0,
+      "samples": 64,
+      "peak_memory_mib": 996
+    },
+    {
+      "concurrency": 4,
+      "gpu_index": 1,
+      "samples": 64,
+      "peak_memory_mib": 9536
+    }
+  ]
+}

@@ -1406,7 +1406,8 @@ def test_item_from_record_roundtrip():
     assert summarize([restored])["semantic_errors"] == {"wrong_filter": 1}
 
 
-def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
+@pytest.mark.parametrize("legacy_meta", [False, True])
+def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path, legacy_meta):
     calls: list[str] = []
 
     def fake_generate(question, model, customer_unique_id=None, business_semantics=False):
@@ -1422,6 +1423,12 @@ def test_evaluate_file_resume_skips_completed_samples(monkeypatch, tmp_path):
     first = runner.evaluate_file(
         path, limit=1, split="dev", stage="m0", save=True, run_dir=run_dir
     )
+    meta_path = run_dir / "run.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["memory"] == {"enabled": False, "contract_version": 1, "snapshot_version": None}
+    if legacy_meta:
+        meta.pop("memory")
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
     second = runner.evaluate_file(
         path, split="dev", stage="m0", save=True, run_dir=run_dir, resume=True
     )
@@ -1453,6 +1460,29 @@ def test_evaluate_file_persists_pair_id_and_rejects_mismatched_resume(monkeypatc
         runner.evaluate_file(
             path, split="dev", save=True, run_dir=run_dir, resume=True, planning_pair_id="pair-b"
         )
+
+
+def test_evaluate_file_selects_only_requested_dev_ids_in_order(monkeypatch, tmp_path):
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "test", "dev", "dev"))
+    dev_first, test_sample, _, dev_last = [row["id"] for row in json.loads(path.read_text())]
+
+    result = runner.evaluate_file(path, split="dev", sample_ids=[dev_last, dev_first], save=False)
+    assert [item.id for item in result] == [dev_last, dev_first]
+
+    with pytest.raises(ValueError, match="超出当前数据切分"):
+        runner.evaluate_file(path, split="dev", sample_ids=[test_sample], save=False)
+
+
+def test_evaluate_file_accepts_all_dev_sample_ids(monkeypatch, tmp_path):
+    """sample_ids 覆盖整个 dev 切分时属于合法子集（`<=` 而非 `<`）。"""
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev", "dev", "test"))
+    dev_ids = [row["id"] for row in json.loads(path.read_text()) if row["split"] == "dev"]
+
+    result = runner.evaluate_file(path, split="dev", sample_ids=dev_ids, save=False)
+
+    assert [item.id for item in result] == dev_ids
 
 
 def test_evaluate_file_resume_rejects_changed_dataset(monkeypatch, tmp_path):
@@ -1924,7 +1954,8 @@ def test_clarify_stats_defaults_without_asks_or_metrics():
     assert stats["tokens"]["first_turn"]["total_tokens"] == 0
 
 
-def test_resume_roundtrip_preserves_clarify_stats_and_fields():
+@pytest.mark.parametrize("memory", [None, {"status": "skipped", "reason": "disabled", "hit": None}])
+def test_resume_roundtrip_preserves_clarify_stats_and_fields(memory):
     """续跑还原完整 clarify 字段后，汇总与一次性运行完全一致。"""
     item = EvalItem(
         id="ambiguous_001",
@@ -1953,6 +1984,8 @@ def test_resume_roundtrip_preserves_clarify_stats_and_fields():
         ],
     )
     record = records._to_record(1, _protect_sample(item), item)
+    if memory is not None:
+        record["memory"] = memory
     restored = records.item_from_record(record)
 
     assert restored.clarify_detection == item.clarify_detection
@@ -2411,6 +2444,16 @@ def test_evaluate_file_aborts_after_recording_item_over_token_budget(monkeypatch
     assert FakeRecorder.last is not None
     assert len(FakeRecorder.last.records) == 2
     assert isinstance(FakeRecorder.last.failed, runner.TokenBudgetExceeded)
+
+
+def test_evaluate_file_without_recorder_starts_token_budget_at_zero(monkeypatch, tmp_path):
+    """未落盘续跑时初始已花费必须是 0，恰好用满上限不应中止。"""
+    _patch_pipeline(monkeypatch)
+    path = _write_dataset(tmp_path, splits=("dev",))
+
+    results = runner.evaluate_file(path, split="dev", save=False, max_total_tokens=2)
+
+    assert len(results) == 1
 
 
 def test_records_total_tokens_sums_attempts_and_detection():
