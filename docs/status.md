@@ -12,7 +12,7 @@ v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂
 - [已验] 总体 EX 130/140 → 126/140（−2.86 pp），错转对 4、对转错 8；edge EX 21/22 → 21/22。两臂总体执行均为 140/140，edge 执行均为 22/22。总 token +21.75%（上限 +20%），端到端墙钟 P95 +35.01%（上限 +25%）。运行无外部调用故障。[v6 归档](history/v2_2.md#planning-v6-dev-140-结果)
 - [已验] v6 原始轨迹中，149 次 `try_sql` 均由 `submit` 隐式触发，25 次 `sample_values` 均为服务端必做探查；模型主动 `action=tool`、`schema`、`inspect_shape` 和 `probe_constraint_mismatch` 均为 0。本轮未展示模型自主工具调用收益，不能将定向诊断修复归因于新增约束。
 - [已验] 当前有效计划与 v6 `retest-plan.json` 完全一致，配对 ID 为 `ddb1059265de407acb628c9667917ae38426a17f5dd2620fc4ed0196710c3d0a`。Planning 专项 168 项通过；报告可离线重建，退出码 2 对应上述验收门失败。
-- [已验] 本次复核的后端基线 HEAD 为 `54183d45e12d03745b2ae746f154b3c98ad2bc36`，工作区 dirty，代码与运行配置树 SHA-256 为 `39a9df0644e766ff7915efb1e0f5697ccea27d5e538e88f259f843ed6890a655`。前端 HEAD 为 `ebd6aa977d5311231a1fc4f8badbd0699780dffc`，工作区干净。该版本标识记录时工作区，不回填为 v6 运行时 commit；范围、算法和限制见[代码版本记录](history/v2_2.md#复核时代码版本2026-12-28)。
+- [已验] v2.2 收口提交为 `68528618c0400dc6f9c9697e6e6663aafbd65dd7`，工作区干净，代码与运行配置树 SHA-256 为 `a7d48a9c817df9e5d771105ea9905fb3ff968e4e8ef48a9c399fa1ea4b535879`（235 个文件）。前端 HEAD 为 `ebd6aa977d5311231a1fc4f8badbd0699780dffc`，工作区干净。该提交是收口版本，不等同 v6 运行时刻的代码树；范围、算法和限制见[代码版本记录](history/v2_2.md#复核时代码版本2026-12-28)。
 
 v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2-rag-pair-rerun/`，通过引用与 token 两项门，EX 净减 3 题。新配对在 `artifacts/runs/v2-rag-threshold/`，两臂各 140 题且 0 条 `llm_error`。已核对冻结探针、配对计划及逐题记录，只调整 `min_similarity`，top-k 仍为 4，prompt、模型与知识快照一致。
 
@@ -23,7 +23,7 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 
 ## 下一步
 
-v2.2 · 已收口，Planning 保持默认关闭，不与 RAG 组合开启；不改写 v6 未通过结论，test 保持封存，不另冻结新版本（v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)）。当前剩余交付项是将代码和文档固化到同一 Git 提交，并补跑该提交的宿主机全量 pytest；本次仅同步记录，未创建提交。若日后重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
+v2.2 · 已收口，Planning 保持默认关闭，不与 RAG 组合开启；不改写 v6 未通过结论，test 保持封存，不另冻结新版本（v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)）。代码和文档已固化到提交 `6852861`，剩余交付项为该提交的宿主机全量 pytest。若日后重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
 
 v2.3.1 已接入 [D22 Web 和 PostgreSQL 会话](architecture/memory-preferences.md#web-演示接入)，由 `WEB_D22_ENABLED` 启用。只开放「近一月热销商品」与「本人订单」，敏感查询默认拒绝。[宿主机隔离 PostgreSQL 验收](history/v2_3.md#v231-web-与会话接入)已通过，覆盖 `10` 重复迁移、会话恢复、并发作答、跨用户隔离、撤销、偏好归属和两条模板的实际返回行与列。
 
