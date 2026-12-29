@@ -47,7 +47,7 @@ v2.3.4 配对评测和隔离执行入口的 testteeth 增量变异检查检出 2
 
 Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md#分层与入口)归类。部署入口仍为 `sqlmate.web.app:app`。维护者回传搬迁后的完整 pytest 为 1000 项通过、28 项跳过、1 条告警，耗时 90.02 秒，包含此前沙箱未运行的 46 项 TestClient 用例。搬迁后的 D22 Web 隔离 PostgreSQL 复验也已通过。见 [Web 模块搬迁后复验](history/v2_3.md#web-模块搬迁后复验)。
 
-真实部署卷的两张指标表写入仍待验证。公网看板与错误上报配置见 [部署说明](deployment.md)，
+真实部署卷的两张指标表（`web_request_metrics` / `web_llm_usage`）已由 [补建与写入验证脚本](../scripts/verify_web_metrics_tables.py) 在已有卷上补齐并验证可写，测试行已清理；看板聚合脚本 `scripts/metrics_report.py` 在同一卷上通过。公网看板与错误上报配置见 [部署说明](deployment.md)，
 面试演示按其 5.1 节启动 Compose 与临时隧道。前端开发与构建需 Node 20+。
 
 ## 已知问题
