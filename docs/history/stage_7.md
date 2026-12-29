@@ -104,6 +104,12 @@ EX 计分规则。
 验证：全量 pytest（741 passed / 19 skipped）与 pyright strict（0 错误）通过，
 前端 `tsc --noEmit` + `vite build` 通过；中间件、脱敏、看板聚合与就绪探针均有单测覆盖。
 
+### 指标表补建与远程验收
+
+- [已验] `7f36854` 增加[已有卷补建与写入验证脚本](../../scripts/verify_web_metrics_tables.py)。`248f8ac` 记录真实部署卷上的 `web_request_metrics` 和 `web_llm_usage` 已补齐并验证可写，测试行已清理。同卷运行 `scripts/metrics_report.py` 聚合通过。
+- [已验] 在 `1e3fa21` 本地复现验证脚本的 Pyright 类型错误。`193678c` 将报告类型补全为 `dict[str, Any]`。沿用阶段 7.1 的本地测试设置，Pyright 0 错误、0 警告，完整 pytest 1156 通过、28 跳过、1 条依赖弃用告警。
+- [已验] 据维护者回传，`193678c` 的 [CI 52458591703](https://github.com/Tomyang233/sqlmate/actions/runs/52458591703) 通过，Pyright 0 错误，pytest 1156 通过、28 跳过、1 条弃用告警。此轮未验收生产 SSH 部署或回滚。
+
 ## 7.3 编排层会话恢复
 
 1. `langgraph==1.2.25` 与 `langgraph-checkpoint-postgres` 写入 `pyproject.toml` 并锁版本，
@@ -157,7 +163,7 @@ EX 计分规则。
   dev 演示样本，不调模型、不重跑沙箱、不含 test）；「提问 → 流式 → 澄清 → 恢复 → SQL →
   结果表 → 图表」在本地一键启动与面试窗口临时隧道地址上各跑通一次。
 - [已验] 演示录屏于 2026-12-17 完成，覆盖「提问 → 流式 → 澄清 → 恢复 → SQL → 结果表 →
-  图表」；文件不入仓库，README 尚未补链接。
+  图表」。文件不入仓库，[README](../../README.md) 已补充 [Release 录屏链接](https://github.com/Tomyang233/sqlmate/releases/download/demo-v1/demo.mp4)。
 - [已验] 干净环境按 README 一键启动、CI 全部通过、仓库与前端产物无凭据；跨域拒绝、
   限流与每日预算拦截实测生效；数据库无公网端口；所有 SQL 仍经沙箱且超时不产生无界重试。
 - [已验] 同一待澄清会话在刷新、服务重启和至少 2 个 worker 下均可恢复，续答不重复首轮
@@ -173,18 +179,15 @@ EX 计分规则。
   2026-12-17 已实跑通过。当时升级需同步 `Dockerfile` 的 uv 版本固定值 `0.12.16`。
   前端因 Sentry 与 ECharts 超过 Vite 500 KB 提示阈值。
 
-1. 演示录屏已完成但不入仓库（体积与凭据考虑），README 尚未补链接，面试材料需单独保存。
-2. 公网只提供只读证据页；交互 Demo 依赖面试窗口的临时隧道（`*.trycloudflare.com`，
-   地址每次重启变化、需提前开启）；固定域名可选，不作验收前提（D19）。
+1. [已验] README 已列出录屏链接。面试前按需检查下载可用性并单独保存副本。
+2. [妥协] 公网常驻内容仅限只读证据页。为减少长期暴露风险，交互 Demo 只在面试前后按需开启临时隧道，结束后关闭。
+   隧道地址（`*.trycloudflare.com`）每次重启变化，固定域名不作验收前提（D19）。
 3. 证据页静态快照由 `scripts/export_evidence.py` 导出到前端 `public/evidence/`
    （已 gitignore），不会自动更新；新 run 落地后需重新导出、构建并
    `npx wrangler pages deploy dist --project-name sqlmate-evidence` 重新发布。
-4. 7.2 收尾项：公网部署需设置 `WEB_METRICS_TOKEN` 与前后端 `SENTRY_DSN`（留空即禁用），
-   并在真实数据卷上跑一次 `scripts/metrics_report.py` 确认两张指标表可写；根 compose
-   已把限流切到 PG（`WEB_STATE_DSN`），本地 `uvicorn` 直跑时仍需自行配置。
-5. 指标表 `web_request_metrics` / `web_llm_usage` 只在空数据卷初始化时创建；已有卷需
-   `docker compose down -v` 重建（会丢数据）或手工补跑 `db/init/06_web_metrics.sql`，
-   否则看板接口 503、中间件只记日志。
+4. [妥协] 如开放公网看板，须配置 `WEB_METRICS_TOKEN`。真实错误上报按需配置后端 `SENTRY_DSN` 与前端 `VITE_SENTRY_DSN`，留空禁用。
+   根 Compose 已把限流切到 PG（`WEB_STATE_DSN`），本地 `uvicorn` 直跑时仍需自行配置。
+5. [已验] 真实部署卷已完成[指标表补建与远程验收](#指标表补建与远程验收)。其他已有卷缺表时可用同一脚本补建，无需删除数据卷。
 6. `/api/health/ready` 的业务库探针复用连接池建连 / 获取超时（默认 5s 量级），数据库
    完全不可达时单次探针可能耗时数秒；容器自身健康检查用 live，不受影响。
 7. SSH 部署与回滚未实跑 [妥协]；生产镜像从 GHCR 拉取（`API_IMAGE` / `WEB_IMAGE`），

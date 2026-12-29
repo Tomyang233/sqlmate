@@ -8,7 +8,7 @@ v2.4 · 已收口。本地 Qwen 在三档并发的 TTFT 中位数与 P95 均低�
 
 阶段 7.1 · CI/CD 修复已收口（2026-12-29）。[已验] 提交 `fe22c27` 的 CI 和手动 CD 均通过，API 镜像已发布到 GHCR。SSH 按默认设置跳过，Node.js 20 弃用和 SSH 配置不完整两条警告均已消除。见[远程验收记录](history/stage_7.md#发布工作流修复与远程验收)。
 
-阶段 7.2 · [已验] 在 `1e3fa21` 本地复现指标表验证脚本的 Pyright 类型错误。将报告类型补全为 `dict[str, Any]` 后，Pyright 0 错误、0 警告。沿用阶段 7.1 的本地测试设置，完整 pytest 1156 通过、28 跳过、1 条依赖弃用警告。修复后的远程 CI 待确认。
+阶段 7.2 · [已验] 真实部署卷指标表补建与写入验证已完成。`193678c` 修复验证脚本的类型错误，[CI 52458591703](https://github.com/Tomyang233/sqlmate/actions/runs/52458591703) 通过。Pyright 0 错误，pytest 1156 通过、28 跳过、1 条弃用告警。见[验收记录](history/stage_7.md#指标表补建与远程验收)。
 
 阶段 8.1 · v1 已归档，交付与最终评测见 [阶段 8 历史](history/stage_8.md)。
 v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂配对](../artifacts/runs/v2-planning-retest-v6/planning-pair-report.md)是当前最新有效结果，九项门通过六项；总体 EX 不退、总 token 和端到端墙钟 P95 三项未通过。工具、共享预算、回退、轨迹与离线回放仍按[工具契约](planning-tools.md)保留。已完成[残差与工具必要性复核](history/v2_2.md#v6-残差与工具必要性复核2026-12-28收口)：8 题对转错均为语义口径，模型主动工具调用为 0，故停止 v7 解耦迭代，方案标为[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。
@@ -28,7 +28,7 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 
 ## 下一步
 
-v2.2 · 已收口。Planning 保持默认关闭，test 保持封存。v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。收口快照 `6852861` 留有 Planning 专项通过记录，该提交的宿主机全量 pytest 尚无记录。后续类型修复 `3e91d1b` 的全量 pytest 与 pyright 结果见上方。若日后重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
+v2.2 · [已验] 收口提交 `6852861` 的[宿主机全量 pytest](history/v2_2.md#宿主机回归验收) 为 1172 通过、9 跳过，集成测试 29 通过、0 跳过。Planning 保持默认关闭，test 保持封存。v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。若重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
 
 v2.3.1 已接入 [D22 Web 和 PostgreSQL 会话](architecture/memory-preferences.md#web-演示接入)，由 `WEB_D22_ENABLED` 启用。只开放「近一月热销商品」与「本人订单」，敏感查询默认拒绝。[宿主机隔离 PostgreSQL 验收](history/v2_3.md#v231-web-与会话接入)已通过，覆盖 `10` 重复迁移、会话恢复、并发作答、跨用户隔离、撤销、偏好归属和两条模板的实际返回行与列。
 
@@ -48,12 +48,13 @@ v2.3.4 配对评测和隔离执行入口的 testteeth 增量变异检查检出 2
 
 Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md#分层与入口)归类。部署入口仍为 `sqlmate.web.app:app`。维护者回传搬迁后的完整 pytest 为 1000 项通过、28 项跳过、1 条告警，耗时 90.02 秒，包含此前沙箱未运行的 46 项 TestClient 用例。搬迁后的 D22 Web 隔离 PostgreSQL 复验也已通过。见 [Web 模块搬迁后复验](history/v2_3.md#web-模块搬迁后复验)。
 
-真实部署卷的两张指标表（`web_request_metrics` / `web_llm_usage`）已由 [补建与写入验证脚本](../scripts/verify_web_metrics_tables.py) 在已有卷上补齐并验证可写，测试行已清理；看板聚合脚本 `scripts/metrics_report.py` 在同一卷上通过。公网看板与错误上报配置见 [部署说明](deployment.md)，
-面试演示按其 5.1 节启动 Compose 与临时隧道。前端开发与构建需 Node 20+。
+阶段 7.2 · [已验] [指标表验证脚本](../scripts/verify_web_metrics_tables.py) 已确认真实部署卷的两张指标表可写，测试行已清理，看板聚合通过。公网看板鉴权与可选错误上报见[部署说明](deployment.md)。
+
+阶段 7.1 · [妥协] 为减少长期公网暴露风险，交互 Demo 仅在面试前后按需启动 Compose 和临时隧道，结束后关闭隧道。操作见[部署说明](deployment.md)第 5.1 节。前端开发与构建需 Node 20+。
 
 ## 已知问题
 
-- 阶段 7.1 · [妥协] 生产服务器 SSH 部署和回滚尚未实测。本轮未更新生产服务，部署后健康检查与回滚恢复仍待实机验证。
+- 阶段 7.1 · [妥协] 暂不安排长期公网部署。生产服务器 SSH 部署、部署后健康检查与回滚恢复尚未实测，如决定上线再做实机验收。
 - v2.2 复验第二轮（`artifacts/runs/v2-planning-retest-current/`）判为无效：12/140 条
   `planning_time_budget`/`tool_timeout`（单次调用卡满 45s、0 token），另有 16 道语义对转错，
   其中 13 道把月粒度 `date_trunc` 写成 `::date`。判定与修复见
@@ -79,11 +80,14 @@ Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md
 - 限流多 worker 一致性依赖 `WEB_STATE_DSN` 指向的 PG 计数表（`rate_counters`）；
   未配置时降级为单进程内存计数，重启丢失且多 worker 限额被放大，仅可用于本地
   开发，不满足公网验收。
-- 公网交互演示依赖临时隧道，证据页快照需手动重新导出发布。历史验收见 [阶段 7](history/stage_7.md)。
+- [妥协] [SC-010](spotchecks/sc-010.md) 的三道 Simple 题按管理员已知表列信息的场景保留，解读结果时须考虑题干提供的提示。
+- [已验] [README](../README.md) 已列出演示录屏链接。静态证据页不会自动更新，如需展示新 run，按[阶段 7 记录](history/stage_7.md#归档时的问题与验证限制)重新导出、构建和发布。
 
 ## 历史与协议入口
 
 - 阶段 7.1：[CI/CD 修复与远程验收](history/stage_7.md#发布工作流修复与远程验收) · [手动发布](deployment.md#手动发布) · [服务器更新与回滚](deployment.md#服务器更新与回滚)
+- 阶段 7.2：[指标表补建与远程验收](history/stage_7.md#指标表补建与远程验收)
+- v2.2：[收口版本宿主机回归验收](history/v2_2.md#宿主机回归验收)
 - v2 历史：[v2.1 RAG](history/v2_1.md) · [v2.2 Planning](history/v2_2.md) · [v2.3 Memory](history/v2_3.md) · [v2.4 推理侧实证](history/v2_4.md)
 - v2.4 实证：[双端冻结协议](../experiments/v2_vllm/v2-vllm-workload.md) · [服务侧对照报告](../experiments/v2_vllm/v2-vllm-report.md)
 - v1 历史：[阶段 0](history/stage_0.md) · [阶段 1](history/stage_1.md) ·

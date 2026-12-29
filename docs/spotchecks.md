@@ -30,7 +30,7 @@
 | [SC-007](spotchecks/sc-007.md) | 2026-12-05 | `sqlmate/evaluation/runner.py:174,345` | 轮次编号与 `attempt_count` 只在单轮 happy path 下验证，LLM 失败分支未测 | 已修复 |
 | [SC-008](spotchecks/sc-008.md) | 2026-12-05 | `sqlmate/evaluation/attribution.py`（`_predicates` / `extract_features` 的 time 扫描 / `_attribute_features`） | `time_predicates` 文本比较把语义等价的时间谓词与无害 `IS NOT NULL` 当差异，`wrong_time_basis` 抢先命中掩盖 `wrong_filter` | 已修复 |
 | [SC-009](spotchecks/sc-009.md) | 2026-12-05 | `sqlmate/evaluation/attribution.py`（`_table_diff_is_root_cause` / `_attribute_features`） | `wrong_table` 只看表集合是否相同且优先级最高，多 join 做过滤 / 多输出列 / 换金额口径被一概标为 `wrong_table`，掩盖真实根因 | 已修复 |
-| [SC-010](spotchecks/sc-010.md) | 2026-12-07 | `data/eval/gold.json` 的 `question` 字段 | 普通用户题干直接出现表名、列名和输出别名，把物理存储结构当作用户已知信息，泄露 schema 并削弱业务语义考察 | 待处理 |
+| [SC-010](spotchecks/sc-010.md) | 2026-12-07 | `data/eval/dev.json` 的三道 Simple 题 | 按管理员已知表列信息的场景保留原题，记录对选表、选列能力解读的限制 | 不修 |
 | [SC-011](spotchecks/sc-011.md) | 2026-12-09 | M0 run 的 33 条 dev 失败 | 自动归因标签不能直接等同于优化阶段，需要逐题业务分诊 | 待处理 |
 | [SC-012](spotchecks/sc-012.md) | 2026-12-24 | `db/migration-test/evaluate_memory_pair.py:116-120,187-188` | 删除首会话初态或 gold 完整性校验的变异体仍能通过配对回归 | 已修复 |
 | [SC-013](spotchecks/sc-013.md) | 2026-12-24 | D22「本人订单」模板及 v2.3.2 常用客户验收 | 模板只有时间范围选项，无法验证常用客户的默认采纳与选项排序 | 已修复 |
