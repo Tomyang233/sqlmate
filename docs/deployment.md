@@ -201,10 +201,11 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://olist:***@127.
 
 ## 8. CI / CD 与回滚
 
-- `.github/workflows/ci.yml`：`uv sync --frozen` → `pytest` → `pyright`；前端 job 通过
-  `vars.FRONTEND_REPOSITORY` checkout 前端仓，跑 `npm ci` + `tsc --noEmit` + `vite build`。
-  前后端仓无论公开或私有，统一在后端仓 Secrets 配置 `FRONTEND_REPO_TOKEN`
-  （fine-grained PAT，只给前端仓 `contents: read`，设置覆盖面试窗口的有效期）。
+- 后端 `.github/workflows/ci.yml` 依次执行 `uv sync --frozen`、`pytest` 和 `pyright`。
+  前端仓独立运行 CI。后端仓未设置 `vars.FRONTEND_REPOSITORY` 时，跨仓检查显示为跳过。
+  如需额外检查前端，在后端仓将该变量设为 `owner/repo`，并按项目约定为公开或私有前端仓配置
+  `FRONTEND_REPO_TOKEN`（仅授予前端仓 `contents: read`）。跨仓任务运行 `npm ci`、
+  `npm test` 和 `npm run build`。该变量也控制手动 CD 的前端镜像发布。
 - `.github/workflows/deploy.yml`：**手动触发**（Actions → CD → Run workflow），推送到 `main` 不再自动发布；
   手动运行后构建 `api` / `web` 镜像推 GHCR，SSH 配置齐全时才在服务器上 `docker compose pull && up -d`。
   改为手动触发的原因：`GITHUB_TOKEN` 默认只读导致 GHCR 推送 `write_package` 被拒，每次 push 都留失败记录；
