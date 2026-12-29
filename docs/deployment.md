@@ -206,20 +206,29 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://olist:***@127.
   如需额外检查前端，在后端仓将该变量设为 `owner/repo`，并按项目约定为公开或私有前端仓配置
   `FRONTEND_REPO_TOKEN`（仅授予前端仓 `contents: read`）。跨仓任务运行 `npm ci`、
   `npm test` 和 `npm run build`。该变量也控制手动 CD 的前端镜像发布。
-- `.github/workflows/deploy.yml`：**手动触发**（Actions → CD → Run workflow），推送到 `main` 不再自动发布；
-  手动运行后构建 `api` / `web` 镜像推 GHCR，SSH 配置齐全时才在服务器上 `docker compose pull && up -d`。
-  改为手动触发的原因：`GITHUB_TOKEN` 默认只读导致 GHCR 推送 `write_package` 被拒，每次 push 都留失败记录；
-  需要恢复自动发布时，把仓库 Workflow permissions 设为 Read and write 并改回 `workflow_run` 触发。
-- 可选 SSH 部署配置（仓库 Settings → Secrets）：`SSH_HOST`、`SSH_USER`、`SSH_KEY`、`DEPLOY_PATH`，
-  另需 `vars.PUBLIC_HOST` 做发布后健康自检。任一 SSH 配置缺失时只记录 warning 并跳过部署步骤，
-  不影响 CI 与镜像发布。2026-12-17 CI `50052191325` 与 CD `50052505184` 已实跑通过，
-  API / Web 镜像均已推送 GHCR；服务器 SSH 部署与回滚尚未实跑。
+### 手动发布
 
-镜像标签与回滚：
+在 Actions → CD → Run workflow 选择提交所在分支。默认只发布镜像，推送到 `main` 不会触发 CD。
+后端镜像发布到 GHCR，设置 `FRONTEND_REPOSITORY` 后还会发布前端镜像。
+每个镜像都有 `sha-<后端提交>` 和 `latest` 两个标签。已有包需要在 Package settings →
+Manage Actions access 为运行 CD 的仓库授予 Write 权限。
 
-- 每次发布打两个标签：`sha-<commit>` 与 `latest`；服务器 `.env` 里的 `IMAGE_TAG` 指向当前版本。
-- 回滚 = 把 `IMAGE_TAG` 改回上一个 `sha-<commit>` 后 `docker compose -f deploy/docker-compose.prod.yml up -d`；
-  部署脚本会把上一版 tag 写到服务器 `.last-good-tag` 便于对照。
+勾选 `deploy_ssh` 才会进入 production 环境。镜像发布失败或取消时不会部署。
+需要配置 Secrets `SSH_HOST`、`SSH_USER`、`SSH_KEY`、`DEPLOY_PATH`（服务器项目根目录）
+和变量 `PUBLIC_HOST`（域名，不含协议）。勾选后缺少任一配置会在连接前报错。
+
+### 服务器更新与回滚
+
+SSH 更新面向按第 5 节初始化的运行中环境。服务器需要可拉取 GHCR 镜像，项目根目录的
+部署配置需可写。发布脚本由 Actions 从本次提交发送到服务器。服务器上的 Compose 文件和
+`deploy/rollback.sh`、`deploy/release.sh` 也应同步到对应版本，以便本地回滚。
+
+- 前端发布成功时，更新 API 和 Web。未配置前端仓库时只更新 API，保留原有 `WEB_IMAGE` 和前端容器。
+- 拉取成功后记录当前容器的镜像引用，更新服务器部署配置中的对应字段，等待服务就绪，
+  重载 Nginx 并访问 `https://<PUBLIC_HOST>/api/health`。拉取失败不会改写配置。
+- 在服务器项目根目录运行 `PUBLIC_HOST=demo.example.com ./deploy/rollback.sh`，将示例域名换成实际域名。
+  根目录 `.last-good-tag` 第一行记录 API 镜像，第二行仅在同时更新前端时记录 Web 镜像。
+  旧版单行记录仅回滚 API。保留上一版镜像以便回滚。
 
 ## 9. 停止与排查
 
