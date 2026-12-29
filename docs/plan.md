@@ -326,6 +326,10 @@ bootstrap），避免手抄数字与二次口径。test 规模 67 条，单点�
 gold 已拆为公开 `data/eval/dev.json`（140 条）与仓库外私有 test（67 条），全历史经 `filter-repo`
 过滤后 test 条目 0 命中；公开仓库、前端产物、证据页快照与录屏均不含 test 与凭据。
 dev 留存产物以 Release 资产 `artifacts-dev-v1` 对外分发，干净克隆可据此复算全部 dev 数字。
+v2.2 Planning 的 v6 复验与资格 smoke 产物另以 Release 资产 `artifacts-dev-v2.2-v6`
+（sha256 `cb54ab725337fc0e137f18cd639f8b7f11099bce4ce3fc1a2a387b9eae1606cc`，197 KB）分发，
+解出 `artifacts/runs/v2-planning-retest-v6/` 与 `artifacts/runs/v2-planning-qualify-smoke-20261228-v9/`，
+可核对 v6 冻结清单的配对 ID 与四项资格 smoke 哈希。
 
 - test 只运行一次且产物留档：run_id、冻结项与逐题记录可查，跑后未再改 prompt / 口径 / 检测修复阈值 / 计分代码
 - 所有对外数字（dev / test EX、执行率、澄清收益、修复率、延迟）都能按 README 命令从 `artifacts/runs/`

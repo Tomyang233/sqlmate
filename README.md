@@ -1,7 +1,7 @@
 # SQLMate · Olist 中文 Text-to-SQL Agent
 
 在 Olist 巴西电商公开数据集上用中文提问，系统生成 SQL、在只读沙箱执行，并把结果画成表 / 图；
-遇到口径歧义会先追问，执行出错会自修复。**评测结论与演示页都基于可复现的 `artifacts/runs/` 产物。**
+遇到口径歧义会先追问。评测链路可通过 `--repair` 启用 SQL 自修复，证据页展示已落盘的评测结果。
 
 ## 能力与边界
 
@@ -43,7 +43,14 @@ workspace/
 
 ## 快速开始（Docker 一键启动）
 
-前置：Docker 24+、Docker Compose v2.20+（用到 `include`），以及并列 checkout 的前端仓。
+前置：Docker 24+、Docker Compose v2.20+（用到 `include`）、`uv`，以及并列 checkout 的前端仓。
+
+首次使用空数据卷时，先另行获取 Olist 原始快照的 9 个 CSV，放入 `data/raw/`。
+文件名、行数和 SHA-256 见[数据快照清单](data/manifest.md)。在仓库根目录生成派生数据：
+
+```bash
+uv run python scripts/normalize_olist.py     # 生成 data/derived/
+```
 
 ```bash
 cp .env.example .env          # 填 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
@@ -67,13 +74,6 @@ uv run python scripts/preflight.py       # 交付前自检：沙箱只读、计�
 
 `02_load.sql` 读取 `data/raw/` 与 `data/derived/`（派生城市列由 `scripts/normalize_olist.py` 生成）；
 两个目录都以只读方式挂进数据库容器。首次导入约 155 万行，`docker compose ps` 显示 healthy 后即可用。
-
-刚 clone 下来没有数据时：
-
-```bash
-uv run python scripts/normalize_olist.py     # 生成 data/derived/
-docker compose up -d --build
-```
 
 ## 本地开发（不用容器跑 API / 前端）
 
@@ -144,12 +144,13 @@ SQLMATE_KNOWLEDGE_TEST_DSN=postgresql://... uv run pytest tests/integration/test
 
 前置：`uv sync` 完成；Docker 24+ / Compose v2.20+；并列 checkout 前端仓（Node 20+）；
 `.env` 由 `.env.example` 复制并填入真实值（模型三项 + 两个 DSN，占位符不生效）。
-数据卷为空时先按上文生成派生数据并导入。已有数据卷需核对数据库角色口令与连接配置一致。
+数据卷为空时先按快速开始准备原始快照并生成派生数据。已有数据卷需核对数据库角色口令与连接配置一致。
+就绪要求业务库、限流与预算存储以及适用的会话恢复存储可用。证据目录状态单独上报。
 
 ```bash
 # 1. 一键启动：postgres → api → web
 docker compose up -d --build
-curl -s localhost:8080/api/health/ready        # 业务库 / 状态库 / 证据目录均 ok
+curl -fsS localhost:8080/api/health/ready      # 就绪时返回 HTTP 200
 
 # 2. 交付前自检：沙箱只读、计数器、会话库与模型配置（不调模型、不写业务数据）
 uv run python scripts/preflight.py
@@ -170,6 +171,10 @@ test 67 条已按 `v1.0-final` 跑过一次并封存，**不要重跑**；核对
 干净克隆先下载 [dev 产物包](https://github.com/Tomyang233/sqlmate/releases/download/artifacts-dev-v1/artifacts-dev-v1.tar.gz)
 （sha256 `77993c7d73f4326b614bc3b4f3fc4f15f5615dc5c5cfaebb5183340eeb19b4eb`，386 KB），
 在仓库根 `tar -xzf artifacts-dev-v1.tar.gz` 解出 5 个 dev run；test 逐题记录只保留在授权环境。
+v2.2 Planning 的 v6 复验与资格 smoke 产物另以 [dev 产物包 artifacts-dev-v2.2-v6](https://github.com/Tomyang233/sqlmate/releases/download/artifacts-dev-v2.2-v6/artifacts-dev-v2.2-v6.tar.gz)
+分发（sha256 `cb54ab725337fc0e137f18cd639f8b7f11099bce4ce3fc1a2a387b9eae1606cc`，197 KB），
+解出 `artifacts/runs/v2-planning-retest-v6/` 与 `artifacts/runs/v2-planning-qualify-smoke-20261228-v9/`，
+可据此核对 [v6 冻结清单](docs/evaluations/planning-retest-v6.json) 的配对 ID 与资格 smoke 哈希。
 
 ## 演示数据与全量数据
 

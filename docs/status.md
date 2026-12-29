@@ -1,6 +1,6 @@
 # 当前状态
 
-> 更新于 2026-12-28。只保留当前结论、阻塞和下一步；执行经过见阶段历史。
+> 更新于 2026-12-29。当前结论、阻塞和下一步见本页，执行经过见阶段历史。
 
 ## 当前事项
 
@@ -13,7 +13,7 @@ v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂
 - [已验] v6 原始轨迹中，149 次 `try_sql` 均由 `submit` 隐式触发，25 次 `sample_values` 均为服务端必做探查；模型主动 `action=tool`、`schema`、`inspect_shape` 和 `probe_constraint_mismatch` 均为 0。本轮未展示模型自主工具调用收益，不能将定向诊断修复归因于新增约束。
 - [已验] 当前有效计划与 v6 `retest-plan.json` 完全一致，配对 ID 为 `ddb1059265de407acb628c9667917ae38426a17f5dd2620fc4ed0196710c3d0a`。Planning 专项 168 项通过；报告可离线重建，退出码 2 对应上述验收门失败。
 - [已验] v2.2 收口提交为 `68528618c0400dc6f9c9697e6e6663aafbd65dd7`，工作区干净，代码与运行配置树 SHA-256 为 `a7d48a9c817df9e5d771105ea9905fb3ff968e4e8ef48a9c399fa1ea4b535879`（235 个文件）。前端 HEAD 为 `ebd6aa977d5311231a1fc4f8badbd0699780dffc`，工作区干净。该提交是收口版本，不等同 v6 运行时刻的代码树；范围、算法和限制见[代码版本记录](history/v2_2.md#复核时代码版本2026-12-28)。
-- [已验] CI `pytest + pyright` 失败已修复。`uv run pyright` 从 266 个 strict 错误降到 `0 errors, 0 warnings`，`uv run pytest` 为 1153 通过、28 跳过、1 条依赖弃用告警。根因是 v2.1/v2.2 新增脚本与模块未按 strict 收口：裸 `dict`/`list` 缺类型参数、`**kwargs` 与 `**({"k": v} if ...)` 被推断过窄、psycopg 3.3.9 存根不接受连接级 `row_factory`，以及脚本跨模块调用下划线私有名。修复只涉及类型注解与等价改写，未改变运行行为；`_build_meta`、`_validate_comparable` 改为公开名 `build_meta`、`validate_comparable`。本次改动尚未提交。
+- [已验] 后续类型修复已提交为 `3e91d1b`。该修复对应的验证记录为 `uv run pyright` 从 266 个 strict 错误降到 `0 errors, 0 warnings`，`uv run pytest` 为 1153 通过、28 跳过、1 条依赖弃用告警。修复涉及类型注解、psycopg 行工厂用法和等价改写，并将 `_build_meta`、`_validate_comparable` 改为公开名 `build_meta`、`validate_comparable`。
 
 v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2-rag-pair-rerun/`，通过引用与 token 两项门，EX 净减 3 题。新配对在 `artifacts/runs/v2-rag-threshold/`，两臂各 140 题且 0 条 `llm_error`。已核对冻结探针、配对计划及逐题记录，只调整 `min_similarity`，top-k 仍为 4，prompt、模型与知识快照一致。
 
@@ -24,7 +24,7 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 
 ## 下一步
 
-v2.2 · 已收口，Planning 保持默认关闭，不与 RAG 组合开启；不改写 v6 未通过结论，test 保持封存，不另冻结新版本（v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)）。代码和文档已固化到提交 `6852861`，剩余交付项为该提交的宿主机全量 pytest。若日后重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
+v2.2 · 已收口。Planning 保持默认关闭，test 保持封存。v7 解耦方案[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。收口快照 `6852861` 留有 Planning 专项通过记录，该提交的宿主机全量 pytest 尚无记录。后续类型修复 `3e91d1b` 的全量 pytest 与 pyright 结果见上方。若日后重启 Planning，须先给出可证伪的自主工具收益方案（v6 主动工具调用为 0）。
 
 v2.3.1 已接入 [D22 Web 和 PostgreSQL 会话](architecture/memory-preferences.md#web-演示接入)，由 `WEB_D22_ENABLED` 启用。只开放「近一月热销商品」与「本人订单」，敏感查询默认拒绝。[宿主机隔离 PostgreSQL 验收](history/v2_3.md#v231-web-与会话接入)已通过，覆盖 `10` 重复迁移、会话恢复、并发作答、跨用户隔离、撤销、偏好归属和两条模板的实际返回行与列。
 

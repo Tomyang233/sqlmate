@@ -66,13 +66,14 @@ docker compose ps             # postgres/api/web 均为 healthy
 |---|---|---|
 | 容器 | `docker compose ps` | 三个服务 `healthy` |
 | API 存活 | `curl -fsS localhost:8080/api/health/live` | `{"ok":true,"status":"live"}` |
-| API 就绪 | `curl -fsS localhost:8080/api/health/ready` | 200，`components.database/state_store` 均 `ok`；任一不可用返回 503 |
+| API 就绪 | `curl -fsS localhost:8080/api/health/ready` | 业务库、限流与预算存储及适用的会话恢复存储均可用时返回 200，任一失败返回 503 |
 | 数据口径 | `curl -fsS localhost:8080/api/meta` | `demo_trimmed` 为 `true/false/null` |
 | 数据库 | `docker exec sqlmate-pg pg_isready -U olist -d olist` | `accepting connections` |
 | 端口暴露 | `ss -ltnp \| grep 5432` | 只有 `127.0.0.1:5432`，没有 `0.0.0.0` |
 
-`live` 只证明进程能响应；`ready` 检查业务库、限流 / 指标存储与证据目录，不调用模型、
-不执行用户 SQL，因此不产生模型费用。容器 `HEALTHCHECK` 使用 `live`，`ready` 供外部探针使用。
+`live` 只证明进程能响应。`ready` 在配置 `SESSION_DSN` 或启用 D22 时纳入 `components.session_graph`，
+D22 启用时要求配置 `SESSION_DSN`。`components.artifacts` 单独上报证据目录是否存在，目录缺失时仍可返回 200。
+就绪探针不调用模型、不执行用户 SQL。容器 `HEALTHCHECK` 使用 `live`，`ready` 供外部探针使用。
 
 ### 4.1 可观测性
 
