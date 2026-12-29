@@ -26,6 +26,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INIT_SQL = ROOT / "db" / "init" / "06_web_metrics.sql"
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-rows", action="store_true", help="保留测试行（默认清理）")
     args = parser.parse_args(argv)
 
-    result: dict = {
+    result: dict[str, Any] = {
         "container": args.container,
         "db": args.db,
         "state_user": args.state_user,

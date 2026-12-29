@@ -8,6 +8,8 @@ v2.4 · 已收口。本地 Qwen 在三档并发的 TTFT 中位数与 P95 均低�
 
 阶段 7.1 · CI/CD 修复已收口（2026-12-29）。[已验] 提交 `fe22c27` 的 CI 和手动 CD 均通过，API 镜像已发布到 GHCR。SSH 按默认设置跳过，Node.js 20 弃用和 SSH 配置不完整两条警告均已消除。见[远程验收记录](history/stage_7.md#发布工作流修复与远程验收)。
 
+阶段 7.2 · [已验] 在 `1e3fa21` 本地复现指标表验证脚本的 Pyright 类型错误。将报告类型补全为 `dict[str, Any]` 后，Pyright 0 错误、0 警告。沿用阶段 7.1 的本地测试设置，完整 pytest 1156 通过、28 跳过、1 条依赖弃用警告。修复后的远程 CI 待确认。
+
 阶段 8.1 · v1 已归档，交付与最终评测见 [阶段 8 历史](history/stage_8.md)。
 v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂配对](../artifacts/runs/v2-planning-retest-v6/planning-pair-report.md)是当前最新有效结果，九项门通过六项；总体 EX 不退、总 token 和端到端墙钟 P95 三项未通过。工具、共享预算、回退、轨迹与离线回放仍按[工具契约](planning-tools.md)保留。已完成[残差与工具必要性复核](history/v2_2.md#v6-残差与工具必要性复核2026-12-28收口)：8 题对转错均为语义口径，模型主动工具调用为 0，故停止 v7 解耦迭代，方案标为[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。
 
