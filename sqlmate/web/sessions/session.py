@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Literal, TypeGuard
@@ -136,7 +136,7 @@ class SessionStore:
             return session
 
     @contextmanager
-    def locked_session(self, session_id: str | None) -> Iterator[Session | None]:
+    def locked_session(self, session_id: str | None) -> Generator[Session | None, None, None]:
         """保持会话查找和授权后的变更原子化，查找本身不延长 TTL。"""
         with self._lock:
             self._prune_locked()

@@ -18,7 +18,7 @@ from sqlmate.agent.planning.loop import PlanningLimits, planning_runtime_config
 from sqlmate.agent.planning.fallback import FALLBACK_TIMEOUT
 from sqlmate.agent.planning.tools import TOOL_CONTRACT_VERSION
 from sqlmate.agent.planning.trace import TRACE_VERSION
-from sqlmate.evaluation.artifacts import _build_meta, sha256_file, sha256_text
+from sqlmate.evaluation.artifacts import build_meta, sha256_file, sha256_text
 from sqlmate.evaluation.dataset.dataset import load_samples
 from sqlmate.evaluation.dataset.dataset import content_sha256
 from sqlmate.evaluation.planning_replay import replay_item
@@ -36,7 +36,7 @@ FULL_COUNTS = {
 }
 
 
-def gold_digest(items: dict) -> str:
+def gold_digest(items: dict[str, Any]) -> str:
     return sha256_text(json.dumps({key: row["gold"] for key, row in items.items()}, sort_keys=True))
 
 
@@ -95,7 +95,7 @@ def infra_failures(
 
 
 
-def freeze() -> dict:
+def freeze() -> dict[str, Any]:
     reference = read_json(REFERENCE)
     samples = load_samples(DATASET)
     ids = [sample.id for sample in samples]
@@ -146,7 +146,7 @@ def freeze() -> dict:
 
 
 
-def verify_frozen_inputs(plan: dict) -> None:
+def verify_frozen_inputs(plan: dict[str, Any]) -> None:
     if (
         plan["version"] != 1 or plan["dataset"]["sha256"] != V1_DEV_SHA256
         or sha256_file(DATASET) != plan["dataset"]["sha256"]
@@ -166,7 +166,7 @@ def verify_frozen_inputs(plan: dict) -> None:
     ):
         raise ValueError("工具契约或轨迹版本与冻结计划不一致")
 
-def validate_meta(meta: dict, plan: dict) -> None:
+def validate_meta(meta: dict[str, Any], plan: dict[str, Any]) -> None:
     if any(meta[key] != plan[key] for key in ("dataset", "model", "clarify", "repair")):
         raise ValueError("数据、模型、澄清或修复配置与冻结计划不一致")
     for section in ("database", "code"):
@@ -174,7 +174,7 @@ def validate_meta(meta: dict, plan: dict) -> None:
             raise ValueError(f"{section} 与冻结计划不一致")
 
 
-def check_database(settings: Settings, plan: dict) -> None:
+def check_database(settings: Settings, plan: dict[str, Any]) -> None:
     # 一次只读语句获得同一个数据库快照下的整库计数。
     sql = ", ".join(f'(SELECT COUNT(*) FROM public."{table}") AS "{table}"' for table in plan["table_counts"])
     result = execute_sql("SELECT " + sql, dsn=settings.sqlmate_dsn, max_rows=1)
@@ -185,7 +185,7 @@ def check_database(settings: Settings, plan: dict) -> None:
         raise ValueError("目标库表行数与冻结全量库不一致")
 
 
-def validate_arm_meta(meta: dict, plan: dict, pair_id: str, stage: str) -> None:
+def validate_arm_meta(meta: dict[str, Any], plan: dict[str, Any], pair_id: str, stage: str) -> None:
     validate_meta(meta, plan)
     if (
         meta.get("stage") != stage
@@ -196,7 +196,9 @@ def validate_arm_meta(meta: dict, plan: dict, pair_id: str, stage: str) -> None:
         raise ValueError(f"{stage} 已有其他运行或与冻结的 Planning 配置不一致")
 
 
-def load_arm(path: Path, plan: dict, pair_id: str, stage: str) -> tuple[dict, dict]:
+def load_arm(
+    path: Path, plan: dict[str, Any], pair_id: str, stage: str,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     meta = read_json(path / "run.json")
     validate_arm_meta(meta, plan, pair_id, stage)
     if meta.get("history") != "completed":
@@ -229,7 +231,7 @@ def load_arm(path: Path, plan: dict, pair_id: str, stage: str) -> tuple[dict, di
     return meta, items
 
 
-def trace_cost(item: dict) -> dict:
+def trace_cost(item: dict[str, Any]) -> dict[str, Any]:
     replay = replay_item(item)
     traces = [turn["planning"] for turn in replay["turns"]]
     if any(not trace or trace["version"] != TRACE_VERSION for trace in traces):
@@ -276,16 +278,16 @@ def trace_cost(item: dict) -> dict:
     }
 
 
-def report(directory: Path, plan: dict, pair_id: str) -> bool:
+def report(directory: Path, plan: dict[str, Any], pair_id: str) -> bool:
     base_meta, base = load_arm(directory / ARMS[0], plan, pair_id, ARMS[0])
     exp_meta, exp = load_arm(directory / ARMS[1], plan, pair_id, ARMS[1])
     if any(base_meta[key] != exp_meta[key] for key in ("model", "database", "code")):
         raise ValueError("两臂数据库端点、代码或模型配置不一致")
     if any(base[key]["gold"] != exp[key]["gold"] or not base[key]["gold"]["result_hash"] for key in base):
         raise ValueError("两臂 gold 结果不一致或含执行失败")
-    rows = []
+    rows: list[dict[str, Any]] = []
     for key in plan["sample_ids"]:
-        row = {"id": key, "edge": key in plan["edge_ids"], "trace": trace_cost(exp[key])}
+        row: dict[str, Any] = {"id": key, "edge": key in plan["edge_ids"], "trace": trace_cost(exp[key])}
         for arm, item in (("control", base[key]), ("planning", exp[key])):
             replay = replay_item(item)
             row[arm] = {
@@ -301,7 +303,7 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
         )
         rows.append(row)
 
-    def group(group_rows):
+    def group(group_rows: list[dict[str, Any]]) -> dict[str, Any]:
         ids = [row["id"] for row in group_rows]
         scores = [{row["id"]: row[arm]["ex"] for row in group_rows} for arm in ("control", "planning")]
         return {
@@ -430,7 +432,7 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
         f"{arm} P50 {stat['p50']:.1f}s / P95 {stat['p95']:.1f}s / max {stat['max']:.1f}s"
         for arm, stat in latency_stats.items()
     ) or "无有效记录"
-    scope = plan.get("scope")
+    scope = plan.get("scope") or ""
     smoke = scope == "dev_smoke"
     title = {
         "dev_smoke": "# Planning v3 双臂 smoke",
@@ -481,7 +483,7 @@ def report(directory: Path, plan: dict, pair_id: str) -> bool:
     return valid and all(gates.values())
 
 
-def apply_frozen_fast_model(plan: dict) -> None:
+def apply_frozen_fast_model(plan: dict[str, Any]) -> None:
     """给两臂的进程内评测模型应用同一个冻结值。"""
     key = "LLM_FAST_MODEL"
     replaced = any(
@@ -516,7 +518,7 @@ def main() -> int:
             settings = get_settings()
             if planning_runtime_config(settings) != plan["planning"].get("runtime"):
                 raise ValueError("Planning 运行配置与冻结计划不一致，请使用新冻结计划")
-            preview = _build_meta("preview", DATASET, 140, ARMS[0], "dev", None, settings=settings, **RUN_OPTIONS)
+            preview = build_meta("preview", DATASET, 140, ARMS[0], "dev", None, settings=settings, **RUN_OPTIONS)
             if not settings.llm_api_key.get_secret_value():
                 raise ValueError("请显式注入 LLM_API_KEY")
             validate_meta(preview, plan)

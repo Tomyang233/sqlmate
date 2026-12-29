@@ -14,7 +14,7 @@ from scripts.evaluate_planning_pair import (
 )
 from scripts.evaluate_rag_pair import DATASET, RUN_OPTIONS, read_json
 from sqlmate.agent.planning.loop import PlanningLimits, planning_runtime_config
-from sqlmate.evaluation.artifacts import _build_meta, sha256_file, sha256_text
+from sqlmate.evaluation.artifacts import build_meta, sha256_file, sha256_text
 from sqlmate.evaluation.runner import evaluate_file
 from sqlmate.llm import create_chat_model
 from sqlmate.model_pacing import PACING_ENV
@@ -125,7 +125,9 @@ def probe_model(settings: Settings, attempts: int = PROBE_ATTEMPTS) -> dict[str,
 
 
 
-def merged_plan(retest: dict, reference: dict, *, reference_path: Path | None = None) -> dict:
+def merged_plan(
+    retest: dict[str, Any], reference: dict[str, Any], *, reference_path: Path | None = None,
+) -> dict[str, Any]:
     """把复验门翻译成报告口径，其余字段继承被冻结的参照计划。"""
     if sha256_file(reference_path or PLAN) != retest["reference_plan_sha256"]:
         raise ValueError("参照计划与复验计划冻结的哈希不一致")
@@ -154,11 +156,11 @@ def merged_plan(retest: dict, reference: dict, *, reference_path: Path | None = 
     }
 
 
-def plan_id(plan: dict) -> str:
+def plan_id(plan: dict[str, Any]) -> str:
     return sha256_text(json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
-def effective_plan() -> dict:
+def effective_plan() -> dict[str, Any]:
     override = read_json(RETEST_V2)
     if (
         override["version"] != 2 or override["failure_policy"] != EXTERNAL_FAILURE_POLICY
@@ -177,7 +179,7 @@ def effective_plan() -> dict:
     }
 
 
-def effective_smoke_plan(base: dict | None = None) -> dict:
+def effective_smoke_plan(base: dict[str, Any] | None = None) -> dict[str, Any]:
     smoke = read_json(SMOKE_V3)
     if (
         smoke["version"] != 3 or smoke["base_retest_v2_sha256"] != sha256_file(RETEST_V2)
@@ -210,7 +212,7 @@ def effective_smoke_plan(base: dict | None = None) -> dict:
     }
 
 
-def effective_full_plan() -> dict:
+def effective_full_plan() -> dict[str, Any]:
     full = read_json(RETEST_V4)
     base = effective_plan()
     smoke = effective_smoke_plan(base)
@@ -235,7 +237,7 @@ def effective_full_plan() -> dict:
     }
 
 
-def effective_probe_route_full_plan() -> dict:
+def effective_probe_route_full_plan() -> dict[str, Any]:
     frozen = read_json(RETEST_V5)
     base = effective_full_plan()
     if (
@@ -258,7 +260,7 @@ def effective_probe_route_full_plan() -> dict:
     }
 
 
-def effective_probe_constraint_full_plan() -> dict:
+def effective_probe_constraint_full_plan() -> dict[str, Any]:
     frozen = read_json(RETEST_V6)
     base = effective_full_plan()
     if (
@@ -281,7 +283,7 @@ def effective_probe_constraint_full_plan() -> dict:
     }
 
 
-def report_plan(directory: Path) -> tuple[dict, str]:
+def report_plan(directory: Path) -> tuple[dict[str, Any], str]:
     snapshot = directory / RUN_PLAN_FILENAME
     plan = read_json(snapshot)
     if (
@@ -300,7 +302,9 @@ def report_plan(directory: Path) -> tuple[dict, str]:
     raise ValueError("报告目录缺少受支持的冻结复验计划")
 
 
-def validate_run_directory(directory: Path, plan: dict, pair_id: str) -> dict[str, dict]:
+def validate_run_directory(
+    directory: Path, plan: dict[str, Any], pair_id: str,
+) -> dict[str, dict[str, Any]]:
     snapshot = directory / RUN_PLAN_FILENAME
     if snapshot.exists():
         if plan_id(read_json(snapshot)) != pair_id:
@@ -321,13 +325,13 @@ def validate_run_directory(directory: Path, plan: dict, pair_id: str) -> dict[st
     return previous
 
 
-def validate_active_config(settings: Settings, plan: dict) -> None:
+def validate_active_config(settings: Settings, plan: dict[str, Any]) -> None:
     pacing_rpm = plan.get("model_http_pacing_rpm")
     if pacing_rpm is not None and (os.environ.get(PACING_ENV) != "1" or settings.llm_http_rpm != pacing_rpm):
         raise ValueError(f"本次复验要求两臂共用滚动限速 {pacing_rpm} RPM，请设置 {PACING_ENV}=1 和 LLM_HTTP_RPM={pacing_rpm}")
     if planning_runtime_config(settings) != plan["planning"]["runtime"]:
         raise ValueError("Planning 提示词或运行配置与冻结计划不一致，请重新冻结后使用新目录")
-    preview = _build_meta(
+    preview = build_meta(
         "preview", DATASET, len(plan["sample_ids"]), ARMS[0], "dev", None, settings=settings, **RUN_OPTIONS,
     )
     validate_meta(preview, plan)

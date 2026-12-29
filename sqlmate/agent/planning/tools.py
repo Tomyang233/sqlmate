@@ -3,7 +3,7 @@
 import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from sqlmate.execution import sandbox
 from sqlmate.execution.schema import TABLES
@@ -31,7 +31,7 @@ ToolStatus = Literal[
 @dataclass(frozen=True)
 class ToolResult:
     status: ToolStatus
-    observation: dict | None = None
+    observation: dict[str, Any] | None = None
     error_code: str | None = None
 
 
@@ -66,12 +66,14 @@ class PlanningTools:
         """最近一次成功候选，供服务端提交和渲染。"""
         return self._candidate_result
 
-    def call(self, name: str, arguments: Mapping[str, object]) -> ToolResult:
+    def call(self, name: str, arguments: object) -> ToolResult:
         """校验模型提供的工具名和参数，仅返回有界观察值及结构化状态。"""
-        if not isinstance(name, str) or name not in _TOOL_ARGS:
+        if name not in _TOOL_ARGS:
             return ToolResult("invalid_call", error_code="unknown_tool")
+        if not isinstance(arguments, Mapping):
+            return ToolResult("invalid_call", error_code="invalid_arguments")
         required, optional = _TOOL_ARGS[name]
-        if not isinstance(arguments, Mapping) or not required <= arguments.keys() <= required | optional:
+        if not required <= arguments.keys() <= required | optional:
             return ToolResult("invalid_call", error_code="invalid_arguments")
 
         if name == "inspect_shape":
@@ -120,7 +122,7 @@ class PlanningTools:
 
     def _execute(self, sql: str, max_rows: int) -> sandbox.SandboxResult:
         timeout = self._statement_timeout_ms
-        deadline_args: dict[str, float] = {}
+        deadline_args: dict[str, Any] = {}
         if self._deadline is not None:
             timeout = min(timeout, int((self._deadline - time.monotonic()) * 1000))
             if timeout <= 0:

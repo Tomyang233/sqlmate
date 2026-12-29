@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.knowledge_retrieval import RetrievalConfig, select_knowledge
@@ -13,7 +14,9 @@ PROBES = PROJECT_ROOT / "data/knowledge/retrieval-probes-v2.json"
 PROBE_SHA256 = "ceb17f5e6acea6b8bb006583d55b8dc650b4919da4fef098ec6eddd0e442c0cb"
 
 
-def calibrate(settings: Settings, knowledge: dict, output: Path) -> dict:
+def calibrate(
+    settings: Settings, knowledge: dict[str, Any], output: Path,
+) -> dict[str, Any]:
     content = PROBES.read_bytes()
     if hashlib.sha256(content).hexdigest() != PROBE_SHA256:
         raise ValueError("独立检索探针与冻结 SHA-256 不一致")

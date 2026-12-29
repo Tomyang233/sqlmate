@@ -85,7 +85,7 @@ class PlanningTrace:
         self.selected_steps: dict[str, int] = {}
         self.probe_plan: ProbePlan | None = None
 
-    def finish(self, outcome: PlanOutcome, usage: PlanningUsage, *, fallback: dict | None = None) -> dict[str, Any]:
+    def finish(self, outcome: PlanOutcome, usage: PlanningUsage, *, fallback: dict[str, Any] | None = None) -> dict[str, Any]:
         budget = usage.budget()
         budget["elapsed_s"] = round(usage.elapsed_s, 6)
         return {

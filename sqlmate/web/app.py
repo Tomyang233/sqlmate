@@ -822,7 +822,7 @@ def _memory_planning_events(
     option_id: str | None = None,
 ) -> Iterator[str]:
     question = session.question or ""
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "customer_unique_id": session.customer_unique_id,
         "statement_timeout_ms": settings.web_sandbox_timeout_ms,
         "max_rows": settings.web_sandbox_max_rows,
@@ -875,6 +875,9 @@ def _run_events(
     """内存实现：在线程里跑运行内核，主线程按队列顺序转发阶段事件。"""
 
     def worker(on_phase: Callable[[AgentPhase], None]) -> ClarifyResult:
+        knowledge_kwargs: dict[str, Any] = (
+            {"knowledge_lookup": KnowledgeLookup(settings)} if settings.knowledge_enabled else {}
+        )
         return run_clarification(
             question,
             answer_callback=answer_callback,
@@ -884,7 +887,7 @@ def _run_events(
             on_phase=on_phase,
             statement_timeout_ms=settings.web_sandbox_timeout_ms,
             max_rows=settings.web_sandbox_max_rows,
-            **({"knowledge_lookup": KnowledgeLookup(settings)} if settings.knowledge_enabled else {}),
+            **knowledge_kwargs,
         )
 
     box = yield from _stream_phases(session.session_id, worker)

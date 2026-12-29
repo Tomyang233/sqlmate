@@ -181,7 +181,7 @@ def planning_runtime_config(settings: Settings) -> dict[str, Any]:
 
 @model_http_phase("planning")
 def _request_decision(
-    model: Any, settings: Settings, deadline: float, output_tokens: int, messages: list,
+    model: Any, settings: Settings, deadline: float, output_tokens: int, messages: list[Any],
 ) -> Any:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -236,7 +236,7 @@ def plan_query(
         context += _CLARIFICATION_ALLOWED
     else:
         context += _CLARIFICATION_DISABLED
-    transcript: list[dict] = []
+    transcript: list[dict[str, Any]] = []
     seen: set[str] = set()
     tested: set[str] = set()
     failed: dict[str, str | None] = {}
@@ -255,21 +255,22 @@ def plan_query(
 
     def call_tool(name: str, arguments: dict[str, Any]) -> ToolResult | None:
         usage.tool_calls += 1
-        recorded_tool = step["tool"] if step is not None else None
+        current_step = step
+        recorded_tool = current_step["tool"] if current_step is not None else None
         tool_started = time.monotonic()
         if recorded_tool is not None:
             recorded_tool["dispatched"] = True
         try:
             result = tools.call(name, arguments)
         except Exception:
-            if recorded_tool is not None:
+            if recorded_tool is not None and current_step is not None:
                 recorded_tool.update(status="tool_error", elapsed_s=round(time.monotonic() - tool_started, 6))
-                step["status"] = "tool_error"
+                current_step["status"] = "tool_error"
             return None
-        if recorded_tool is not None:
+        if recorded_tool is not None and current_step is not None:
             tool_result(recorded_tool, result)
             recorded_tool["elapsed_s"] = round(time.monotonic() - tool_started, 6)
-            step["status"] = result.status
+            current_step["status"] = result.status
         return result
 
     try:
@@ -398,7 +399,7 @@ def plan_query(
                 sql = action["sql"]
                 if isinstance(sql, str) and sql.strip() in validated:
                     sql = sql.strip()
-                    if step is not None:
+                    if step is not None and trace is not None:
                         step.update(status="reused", candidate_step=trace.selected_steps[sql])
                     return PlanOutcome("submitted", sql, validated[sql])
                 name, arguments = "try_sql", {"sql": sql}
@@ -473,7 +474,7 @@ def plan_query(
                         failed[sql] = PROBE_CONSTRAINT_MISMATCH
                     elif time.monotonic() < deadline:
                         validated[sql] = candidate
-                        if trace is not None:
+                        if trace is not None and step is not None:
                             trace.selected_steps[sql] = step["step"]
                         best = PlanOutcome("validated", sql, candidate)
                         if kind == "submit":

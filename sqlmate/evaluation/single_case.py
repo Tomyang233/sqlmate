@@ -156,7 +156,7 @@ def _run_repair_loop(
         if knowledge is not None:
             lookup = reused if knowledge_already_recorded or position > 0 else knowledge
             citations = tuple((generation.knowledge or {}).get("citations", ())) if generation else ()
-            trace = lookup.trace(citations)
+            trace = lookup.trace(citations) if lookup is not None else None
         ex = False
         comparison_reason = None
         attribution = None
@@ -374,11 +374,12 @@ def evaluate_one(
 
     identity = sample.customer_unique_id if sample.scope == "customer" else None
     knowledge = knowledge_lookup(question) if knowledge_lookup is not None else None
+    knowledge_kwargs: dict[str, Any] = {"knowledge": knowledge} if knowledge is not None else {}
     runtime = run_turn(
         lambda: generate_sql(
             question, model, customer_unique_id=identity,
             business_semantics=business_semantics,
-            **({"knowledge": knowledge} if knowledge is not None else {}),
+            **knowledge_kwargs,
         ),
         execute=execute_sql,
     )

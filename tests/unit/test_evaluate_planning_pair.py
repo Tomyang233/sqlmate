@@ -188,7 +188,7 @@ def test_retest_cli_preflight_probe_resume_and_offline_report(tmp_path, monkeypa
         assert planning is (stage == pair.ARMS[1])
         assert kwargs["expected_planning_runtime"] == (plan["planning"]["runtime"] if planning else None)
         run_dir.mkdir(exist_ok=True)
-        meta = retest._build_meta("fixture", dataset, len(ids), stage, "dev", None,
+        meta = retest.build_meta("fixture", dataset, len(ids), stage, "dev", None,
                                   settings=retest.get_settings(), **retest.RUN_OPTIONS)
         meta.update(
             history="completed", planning_pair_id=pair_id, planning_pair_fast_model=plan["fast_model"],

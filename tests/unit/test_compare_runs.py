@@ -11,7 +11,7 @@ from scripts.compare_runs import (
     _label,
     _pp,
     _read_records,
-    _validate_comparable,
+    validate_comparable,
     bootstrap_ex_diff,
     build_comparison,
     main,
@@ -119,18 +119,18 @@ def _run(**overrides):
 
 def test_validate_comparable_rejects_dataset_or_model_drift():
     base = _run()
-    assert _validate_comparable(base, _run()) is None
+    assert validate_comparable(base, _run()) is None
 
     with pytest.raises(ValueError, match="数据集"):
-        _validate_comparable(base, _run(dataset={"sha256": "other"}))
+        validate_comparable(base, _run(dataset={"sha256": "other"}))
     with pytest.raises(ValueError, match="模型配置"):
-        _validate_comparable(base, _run(model={"temperature": 0.7}))
+        validate_comparable(base, _run(model={"temperature": 0.7}))
     with pytest.raises(ValueError, match="system_prompt_hash"):
-        _validate_comparable(base, _run(code={"system_prompt_hash": "other"}))
+        validate_comparable(base, _run(code={"system_prompt_hash": "other"}))
     with pytest.raises(ValueError, match="schema_hash"):
-        _validate_comparable(base, _run(code={"schema_hash": "other"}))
+        validate_comparable(base, _run(code={"schema_hash": "other"}))
     with pytest.raises(ValueError, match="manifest"):
-        _validate_comparable(base, _run(database={"manifest_sha256": "other"}))
+        validate_comparable(base, _run(database={"manifest_sha256": "other"}))
 
 
 def _record(
@@ -367,11 +367,11 @@ def test_validate_comparable_rejects_fast_slice_mismatch():
     base = _run()  # dataset 无 fast_slice
     # 全量 vs fast 切片不能配对
     with pytest.raises(ValueError, match="fast 切片"):
-        _validate_comparable(
+        validate_comparable(
             base, _run(dataset={"fast_slice": {"size": 40, "seed": 42}})
         )
     # 两个 run 都不带 fast_slice（全量）可以配对
-    assert _validate_comparable(base, _run()) is None
+    assert validate_comparable(base, _run()) is None
 
 
 def test_validate_comparable_allows_repackage_only_with_declared_content_hash():
@@ -379,23 +379,23 @@ def test_validate_comparable_allows_repackage_only_with_declared_content_hash():
     legacy = _run(dataset={"sha256": "old-file"})  # 历史 run 无 content_sha256
     repacked = _run(dataset={"sha256": "new-file", "content_sha256": content})
 
-    note = _validate_comparable(legacy, repacked, legacy_content_sha256=content)
+    note = validate_comparable(legacy, repacked, legacy_content_sha256=content)
     assert note and "重打包" in note and content[:12] in note
 
     # 声明值与实际内容哈希不一致 → 仍拒绝
     with pytest.raises(ValueError, match="数据集"):
-        _validate_comparable(legacy, repacked, legacy_content_sha256="deadbeef")
+        validate_comparable(legacy, repacked, legacy_content_sha256="deadbeef")
 
     # 两侧都缺 content_sha256 时不得用同一声明蒙混过关（防误配）
     with pytest.raises(ValueError, match="数据集"):
-        _validate_comparable(
+        validate_comparable(
             legacy,
             _run(dataset={"sha256": "other-file"}),
             legacy_content_sha256=content,
         )
 
     # 两侧都有内容哈希且一致 → 放行
-    note = _validate_comparable(
+    note = validate_comparable(
         _run(dataset={"sha256": "a", "content_sha256": content}),
         _run(dataset={"sha256": "b", "content_sha256": content}),
     )

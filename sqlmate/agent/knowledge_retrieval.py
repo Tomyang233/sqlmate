@@ -1,7 +1,7 @@
 """Read-only lookup of the active business knowledge build."""
 
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 import psycopg
 from openai import OpenAI, OpenAIError
@@ -74,7 +74,7 @@ def select_knowledge(
     )
 
 
-def read_active_build(conn):
+def read_active_build(conn: psycopg.Connection[Any]) -> dict[str, Any] | None:
     return conn.execute(
         """
         SELECT builds.id, snapshot_version, snapshot_sha256, embedding_model,
@@ -103,11 +103,16 @@ def retrieve_knowledge(
         return RetrievalResult("fallback", "index_incompatible")
 
     embedding_input_tokens = None
+    # 行工厂按连接设置，连接的行类型由它决定；psycopg 存根不按 row_factory 反推泛型参数，
+    # 因此单独收集连接参数，读取口统一按 ``Connection[Any]`` 声明（见 read_active_build）。
+    connect_kwargs: dict[str, Any] = {
+        "autocommit": True,
+        "row_factory": dict_row,
+        "connect_timeout": 5,
+        "options": "-c default_transaction_read_only=on -c statement_timeout=5000",
+    }
     try:
-        with psycopg.connect(
-            dsn, autocommit=True, row_factory=dict_row, connect_timeout=5,
-            options="-c default_transaction_read_only=on -c statement_timeout=5000",
-        ) as conn:
+        with psycopg.connect(dsn, **connect_kwargs) as conn:
             active = read_active_build(conn)
             if active is None:
                 return RetrievalResult("fallback", "index_missing")
@@ -130,7 +135,8 @@ def retrieve_knowledge(
             except ValueError:
                 return RetrievalResult("fallback", "embedding_invalid", build_id)
 
-            rows = conn.execute(
+            # 连接级 row_factory 让行本身就是字典，但存根只看到 TupleRow；按字典行消费。
+            rows: list[Any] = conn.execute(
                 """
                 SELECT entry_id, entry_version, document,
                        1 - (embedding OPERATOR(public.<=>) %s::public.vector) AS score

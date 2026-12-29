@@ -199,7 +199,7 @@ def _resolve_repair_meta(repair: bool, max_repairs: int) -> dict[str, Any]:
     }
 
 
-def _build_meta(
+def build_meta(
     run_id: str,
     dataset_path: Path,
     sample_count: int,
@@ -435,7 +435,7 @@ class RunRecorder:
             return recorder
 
         target.mkdir(parents=True, exist_ok=True)
-        meta = _build_meta(
+        meta = build_meta(
             run_id=run_id,
             dataset_path=dataset,
             sample_count=len(samples),

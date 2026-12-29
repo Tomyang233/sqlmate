@@ -68,11 +68,14 @@ def _projected_case(scope: Scope, projection: exp.Expr) -> exp.Case | None:
             source = sources.get(expression.table)
         else:
             source = next(iter(sources.values())) if len(sources) == 1 else None
-        if source is None or not isinstance(source[1], Scope) or not isinstance(source[1].expression, exp.Select):
+        if source is None:
             return None
-        node, scope = source
-        aliases = node.alias_column_names or scope.outer_columns
-        selects = scope.expression.selects
+        node, next_scope = source
+        if not isinstance(next_scope, Scope) or not isinstance(next_scope.expression, exp.Select):
+            return None
+        scope = next_scope
+        aliases = node.alias_column_names or next_scope.outer_columns
+        selects = next_scope.expression.selects
         if any(item.is_star for item in selects):
             return None
         matches = [

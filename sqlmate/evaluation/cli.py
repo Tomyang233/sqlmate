@@ -132,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     _reject_demo_snapshot(settings.sqlmate_dsn, parser)
 
     created: list[Path] = []
+    planning_kwargs: dict[str, Any] = {"planning": True} if args.planning else {}
     try:
         results = evaluate_file(
             args.file,
@@ -149,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             fast=args.fast,
             max_total_tokens=args.max_total_tokens,
             on_run_created=created.append,
-            **({"planning": True} if args.planning else {}),
+            **planning_kwargs,
         )
     except TokenBudgetExceeded as exc:
         print(f"\n{exc}", file=sys.stderr)

@@ -53,14 +53,16 @@ def repair_sql(
     clarification: str | None = None,
 ) -> Generation:
     """复用原生成上下文生成修复 SQL；只追加失败 SQL 与结构化错误。"""
+    optional_kwargs: dict[str, Any] = {"knowledge": knowledge} if knowledge is not None else {}
+    if clarification is not None:
+        optional_kwargs["clarification"] = clarification
     return generate_sql(
         question,
         model,
         customer_unique_id,
         business_semantics=business_semantics,
         repair_context=build_repair_context(failed_sql, error_code, error_message),
-        **({"clarification": clarification} if clarification is not None else {}),
-        **({"knowledge": knowledge} if knowledge is not None else {}),
+        **optional_kwargs,
     )
 
 

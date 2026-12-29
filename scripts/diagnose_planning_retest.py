@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from scripts.evaluate_planning_pair import (
     DATASET, PLAN, RUN_OPTIONS, apply_frozen_fast_model, read_json, verify_frozen_inputs,
@@ -23,7 +24,7 @@ CLEAR_106_MERGED_YEARS_QUESTION = (
 )
 
 
-def diagnostic(record: dict) -> dict:
+def diagnostic(record: dict[str, Any]) -> dict[str, Any]:
     attempts = record["attempts"]
     traces = [attempt["planning"] for attempt in attempts]
     steps = [step for trace in traces for step in trace["steps"]]

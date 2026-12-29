@@ -87,7 +87,7 @@ def evaluate_file(
     planning_limits = PlanningLimits.from_settings(settings) if planning else None
     if planning_limits is not None and repair:
         planning_limits = PlanningLimits.model_validate({**planning_limits.model_dump(), "max_revisions": max_repairs})
-    planning_meta = (
+    planning_meta: dict[str, Any] | None = (
         {"enabled": True, "tool_contract_version": TOOL_CONTRACT_VERSION,
          "trace_version": TRACE_VERSION, "budget": planning_limits.model_dump()}
         if planning_limits is not None else None
@@ -146,7 +146,12 @@ def evaluate_file(
         knowledge_meta = knowledge_lookup.pin_run()
         if rag_pair is not None and knowledge_meta != rag_pair["knowledge"]:
             raise ValueError("活动 RAG 配置与已冻结的配对计划不一致")
-    knowledge_kwargs = {"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}
+    knowledge_kwargs: dict[str, Any] = (
+        {"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}
+    )
+    planning_limits_kwargs: dict[str, Any] = (
+        {"planning_limits": planning_limits} if planning_limits is not None else {}
+    )
 
     recorder = None
     completed_ids: set[str] = set()
@@ -217,7 +222,7 @@ def evaluate_file(
                         fast_model=fast_model,
                         business_semantics=business_semantics,
                         max_turns=max_turns,
-                        **({"planning_limits": planning_limits} if planning_limits is not None else {}),
+                        **planning_limits_kwargs,
                         **knowledge_kwargs,
                     )
                     # 轨迹字段写回 EvalItem：summarize / 落盘 / 续跑同源，避免两份事实

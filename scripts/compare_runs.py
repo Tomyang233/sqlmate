@@ -78,7 +78,7 @@ def _clip(text: str, limit: int = 140) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _validate_comparable(
+def validate_comparable(
     base_run: dict[str, Any],
     cand_run: dict[str, Any],
     *,
@@ -386,7 +386,7 @@ def build_comparison(
     base_records = _read_records(baseline_dir / "items.jsonl")
     cand_records = _read_records(candidate_dir / "items.jsonl")
 
-    migration_note = _validate_comparable(
+    migration_note = validate_comparable(
         base_run,
         cand_run,
         legacy_content_sha256=legacy_content_sha256,

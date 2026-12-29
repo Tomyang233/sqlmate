@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from sqlmate.settings import Settings
 from .knowledge_embeddings import DISTANCE
 from .knowledge_retrieval import (
+    KnowledgeCandidate,
     RetrievalConfig,
     RetrievalResult,
     read_active_build,
@@ -32,7 +33,7 @@ class TurnKnowledge:
     def trace(self, citations: tuple[str, ...] = ()) -> dict[str, Any]:
         result = self.result
 
-        def ref(entry):
+        def ref(entry: KnowledgeCandidate) -> str:
             return f"{entry.entry_id}@{entry.version}"
 
         return {
@@ -78,10 +79,13 @@ class KnowledgeLookup:
         active = None
         if self.dsn:
             try:
-                with psycopg.connect(
-                    self.dsn, autocommit=True, row_factory=dict_row, connect_timeout=5,
-                    options="-c default_transaction_read_only=on -c statement_timeout=5000",
-                ) as conn:
+                connect_kwargs: dict[str, Any] = {
+                    "autocommit": True,
+                    "row_factory": dict_row,
+                    "connect_timeout": 5,
+                    "options": "-c default_transaction_read_only=on -c statement_timeout=5000",
+                }
+                with psycopg.connect(self.dsn, **connect_kwargs) as conn:
                     active = read_active_build(conn)
             except psycopg.Error:
                 pass

@@ -13,6 +13,7 @@ v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂
 - [已验] v6 原始轨迹中，149 次 `try_sql` 均由 `submit` 隐式触发，25 次 `sample_values` 均为服务端必做探查；模型主动 `action=tool`、`schema`、`inspect_shape` 和 `probe_constraint_mismatch` 均为 0。本轮未展示模型自主工具调用收益，不能将定向诊断修复归因于新增约束。
 - [已验] 当前有效计划与 v6 `retest-plan.json` 完全一致，配对 ID 为 `ddb1059265de407acb628c9667917ae38426a17f5dd2620fc4ed0196710c3d0a`。Planning 专项 168 项通过；报告可离线重建，退出码 2 对应上述验收门失败。
 - [已验] v2.2 收口提交为 `68528618c0400dc6f9c9697e6e6663aafbd65dd7`，工作区干净，代码与运行配置树 SHA-256 为 `a7d48a9c817df9e5d771105ea9905fb3ff968e4e8ef48a9c399fa1ea4b535879`（235 个文件）。前端 HEAD 为 `ebd6aa977d5311231a1fc4f8badbd0699780dffc`，工作区干净。该提交是收口版本，不等同 v6 运行时刻的代码树；范围、算法和限制见[代码版本记录](history/v2_2.md#复核时代码版本2026-12-28)。
+- [已验] CI `pytest + pyright` 失败已修复。`uv run pyright` 从 266 个 strict 错误降到 `0 errors, 0 warnings`，`uv run pytest` 为 1153 通过、28 跳过、1 条依赖弃用告警。根因是 v2.1/v2.2 新增脚本与模块未按 strict 收口：裸 `dict`/`list` 缺类型参数、`**kwargs` 与 `**({"k": v} if ...)` 被推断过窄、psycopg 3.3.9 存根不接受连接级 `row_factory`，以及脚本跨模块调用下划线私有名。修复只涉及类型注解与等价改写，未改变运行行为；`_build_meta`、`_validate_comparable` 改为公开名 `build_meta`、`validate_comparable`。本次改动尚未提交。
 
 v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2-rag-pair-rerun/`，通过引用与 token 两项门，EX 净减 3 题。新配对在 `artifacts/runs/v2-rag-threshold/`，两臂各 140 题且 0 条 `llm_error`。已核对冻结探针、配对计划及逐题记录，只调整 `min_similarity`，top-k 仍为 4，prompt、模型与知识快照一致。
 

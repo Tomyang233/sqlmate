@@ -5,11 +5,13 @@ import argparse
 import json
 from bisect import bisect_right
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 from statistics import median
+from typing import Any
 
 
-def summarize(events, slow_s: float = 10.0):
+def summarize(events: Iterable[dict[str, Any]], slow_s: float = 10.0) -> dict[str, Any]:
     requests = defaultdict(dict)
     for event in events:
         key = (event["session"], event["request"])
@@ -53,7 +55,7 @@ def summarize(events, slow_s: float = 10.0):
             "error_type": error.get("error_type"), "usage": finish.get("usage"),
         })
 
-    def cadence(group):
+    def cadence(group: list[dict[str, Any]]) -> dict[str, Any]:
         summary = {}
         for count in (5, 10):
             key = f"previous_{count}_starts_s"
@@ -61,7 +63,7 @@ def summarize(events, slow_s: float = 10.0):
             summary[key] = {"n": len(spans), "median": median(spans) if spans else None}
         return summary
 
-    def compare(group):
+    def compare(group: list[dict[str, Any]]) -> dict[str, Any]:
         slow = [row for row in group if row["elapsed_s"] is not None and row["elapsed_s"] >= slow_s]
         quick = [
             row for row in group

@@ -6,6 +6,7 @@ import argparse
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlmate.agent.memory_trace import memory_run_config
 from sqlmate.web.demo.demo_identity import DemoCustomerBinding
@@ -43,7 +44,7 @@ _CASES = (
 )
 
 
-def _case_record(case: SnapshotCase, index: int, enabled: bool) -> dict:
+def _case_record(case: SnapshotCase, index: int, enabled: bool) -> dict[str, Any]:
     request = find_request(case.question)
     if request is None:
         raise ValueError("合成快照引用了未知查询模板")
@@ -75,7 +76,7 @@ def _case_record(case: SnapshotCase, index: int, enabled: bool) -> dict:
     }
 
 
-def replay(enabled: bool) -> tuple[dict, list[dict]]:
+def replay(enabled: bool) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     meta = {
         "kind": "memory-decision-replay",
         "memory": memory_run_config(enabled=enabled, snapshot_version=SNAPSHOT_VERSION),
@@ -84,7 +85,7 @@ def replay(enabled: bool) -> tuple[dict, list[dict]]:
     return meta, [_case_record(case, index, enabled) for index, case in enumerate(_CASES, start=1)]
 
 
-def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, Any]:
     fields = dict(pairs)
     if len(fields) != len(pairs):
         raise ValueError("轨迹包含重复字段")

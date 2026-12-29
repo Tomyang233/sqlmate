@@ -64,6 +64,11 @@ def build_graph(
         assert question is not None, "图状态缺少 question"
         agent_state = AgentState(on_transition=_emit_phase)
         limits = state.get("planning_limits")
+        optional_kwargs: dict[str, Any] = {}
+        if limits is not None:
+            optional_kwargs["planning_limits"] = PlanningLimits.model_validate(limits)
+        if knowledge_lookup is not None:
+            optional_kwargs["knowledge_lookup"] = knowledge_lookup
         first = run_first_turn(
             question,
             business_semantics=state.get("business_semantics", True),
@@ -71,8 +76,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
-            **({"planning_limits": PlanningLimits.model_validate(limits)} if limits is not None else {}),
-            **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
+            **optional_kwargs,
             state=agent_state,
         )
         return {
@@ -91,6 +95,11 @@ def build_graph(
         question = state.get("question")
         assert question is not None, "图状态缺少 question"
         limits = state.get("planning_limits")
+        choice_kwargs: dict[str, Any] = {}
+        if limits is not None:
+            choice_kwargs["planning_limits"] = PlanningLimits.model_validate(limits)
+        if knowledge_lookup is not None:
+            choice_kwargs["knowledge_lookup"] = knowledge_lookup
         result = continue_after_choice(
             question,
             first,
@@ -100,8 +109,7 @@ def build_graph(
             max_turns=state.get("max_turns", MAX_TURNS),
             statement_timeout_ms=state.get("statement_timeout_ms"),
             max_rows=state.get("max_rows"),
-            **({"planning_limits": PlanningLimits.model_validate(limits)} if limits is not None else {}),
-            **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
+            **choice_kwargs,
             on_phase=_emit_phase,
         )
         # 两段轨迹拼回完整状态历史：首轮段 + 续跑段（去掉重复 INIT）+ FINISHED

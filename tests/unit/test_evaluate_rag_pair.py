@@ -210,7 +210,7 @@ def _freeze_settings(
     monkeypatch.setattr(pair, "load_samples", lambda _: [SimpleNamespace(id=f"s{i}", split="dev") for i in range(2)])
     monkeypatch.setattr(pair, "sha256_file", lambda path: "snap" if "olist-" in str(path) else "devsha")
     monkeypatch.setattr(pair, "read_json", lambda path: {"snapshot_version": "v"} if "olist-" in str(path) else reference)
-    monkeypatch.setattr(pair, "_build_meta", lambda *a, **k: json.loads(json.dumps(common)))
+    monkeypatch.setattr(pair, "build_meta", lambda *a, **k: json.loads(json.dumps(common)))
     monkeypatch.setattr(pair, "KnowledgeLookup", lambda _, retrieval: SimpleNamespace(pin_run=lambda: knowledge))
     return cast(Any, SimpleNamespace(llm_api_key=_Secret(), resolve_embedding_api_key=lambda: _Secret()))
 

@@ -31,7 +31,7 @@ from sqlmate.agent.clarify.knowledge import ground_options
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.state import AgentPhase, AgentState
 from sqlmate.agent.clarify.detect import DetectionResult, detect_ambiguity
-from sqlmate.agent.generate import generate_sql
+from sqlmate.agent.generate import Generation, generate_sql
 from sqlmate.agent.turn import run_turn
 from sqlmate.agent.planning.loop import FALLBACK_RESERVE_FRACTION, PlanningLimits, PlanningUsage, plan_query
 from sqlmate.agent.planning.fallback import run_planning_fallback
@@ -307,7 +307,7 @@ def run_first_turn(
         )
 
     state.transition(AgentPhase.CLARIFYING)
-    slot = (detection.slot if detected else None) or base_turn.planning_slot
+    slot = (detection.slot if detected and detection is not None else None) or base_turn.planning_slot
     if slot is None:
         return FirstTurn(
             detection=detection,
@@ -457,11 +457,12 @@ def _generate_turn(
     started = time.monotonic()
     knowledge = knowledge_lookup(question, clarification) if knowledge_lookup is not None else None
 
-    def generate(active_model):
+    def generate(active_model: Any) -> Generation:
+        knowledge_kwargs: dict[str, Any] = {"knowledge": knowledge} if knowledge is not None else {}
         return generate_sql(
             question, active_model, customer_unique_id=customer_unique_id,
             business_semantics=business_semantics, clarification=clarification,
-            **({"knowledge": knowledge} if knowledge is not None else {}),
+            **knowledge_kwargs,
         )
 
     if planning_limits is not None and planning_usage is not None:

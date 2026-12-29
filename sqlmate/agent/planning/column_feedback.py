@@ -33,12 +33,14 @@ def _input_columns(scope: Scope) -> dict[str, set[str] | None]:
     columns: dict[str, set[str] | None] = {}
     for alias, (node, source) in scope.selected_sources.items():
         # A source can rename its columns or shadow a physical table with a CTE.
-        known_table = (
+        if (
             isinstance(source, exp.Table) and isinstance(source.this, exp.Identifier)
             and not source.catalog and source.db in {"", "public"}
             and not node.alias_column_names
-        )
-        columns[alias] = _TABLE_COLUMNS.get(source.name) if known_table else None
+        ):
+            columns[alias] = _TABLE_COLUMNS.get(source.name)
+        else:
+            columns[alias] = None
     return columns
 
 

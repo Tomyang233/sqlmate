@@ -106,7 +106,7 @@ def _exclusive_anchor_upper_bound(tree: exp.Expr) -> bool:
 
 def probe_constraint_feedback(
     question: str,
-    clarification: str,
+    clarification: str | None,
     sql: str,
 ) -> tuple[str, str] | None:
     """Return a stable constraint kind and repair hint, or None when no hard constraint fires."""

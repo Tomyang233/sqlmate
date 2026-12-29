@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from scripts.evaluate_planning_pair import DATASET, RUN_OPTIONS, apply_frozen_fast_model, read_json
 from sqlmate.agent.planning.output_labels import OUTPUT_LABEL_MISMATCH
@@ -30,7 +31,7 @@ FIXED = ("edge_002", "clear_097")
 DIAG_IDS = REGRESSED + FIXED
 
 
-def summarize(record: dict, baseline: dict) -> dict:
+def summarize(record: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
     attempts = record["attempts"]
     steps = [step for attempt in attempts for step in (attempt.get("planning") or {}).get("steps") or []]
     hints = [

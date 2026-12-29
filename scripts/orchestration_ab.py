@@ -30,10 +30,10 @@ import platform
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal, cast
 
 from sqlmate.agent.clarify.loop import ClarifyResult, run_clarification
-from sqlmate.agent.clarify.protocol import ClarificationQuestion, build_question
+from sqlmate.agent.clarify.protocol import ClarificationQuestion, ClarificationSlot, build_question
 from sqlmate.evaluation.dataset.dataset import EvalSample, load_samples
 from sqlmate.settings import PROJECT_ROOT, Settings, get_settings
 from sqlmate.web.sessions.session_graph import GraphOutcome, resume_question, run_question
@@ -131,7 +131,8 @@ def _run_graph(settings: Settings, sample: EvalSample, session_id: str) -> SideR
             return SideRun(
                 None, time.perf_counter() - started, error="首问既无结果也无待作答问题"
             )
-        option_id = build_question(pending.slot).default_option_id
+        # 图实现的中断点只承载协议槽位，"customer" 只出现在内存实现的演示会话里。
+        option_id = build_question(cast(ClarificationSlot, pending.slot)).default_option_id
         resumed = resume_question(settings, session_id, pending.slot, option_id)
     except Exception as exc:
         return SideRun(None, time.perf_counter() - started, error=_describe(exc))
@@ -158,9 +159,9 @@ def _dependency_versions() -> dict[str, str]:
 
 
 def _model_meta(settings: Settings) -> dict[str, Any]:
-    def name(role: str) -> str:
+    def name(role: Literal["sql", "fast"]) -> str:
         try:
-            return settings.model_for(role)  # type: ignore[arg-type]
+            return settings.model_for(role)
         except ValueError:
             return "unconfigured"
 

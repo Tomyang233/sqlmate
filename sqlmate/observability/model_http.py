@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic_ns, time_ns
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -16,16 +18,20 @@ from openai import DefaultHttpxClient
 
 from sqlmate.model_pacing import GatewayPacer, PACING_ENV
 
+if TYPE_CHECKING:
+    # openai 的 HTTP 客户端基于 httpx2 构建，事件钩子拿到的也是 httpx2 的请求/响应对象。
+    import httpx2
+
 TRACE_ENV = "SQLMATE_MODEL_HTTP_TRACE"
-_case = ContextVar("model_http_case", default=(None, None))
-_phase = ContextVar("model_http_phase", default=None)
-_last = ContextVar("model_http_last_request", default=None)
+_case: ContextVar[tuple[str, str] | None] = ContextVar("model_http_case", default=None)
+_phase: ContextVar[str | None] = ContextVar("model_http_phase", default=None)
+_last: ContextVar[int | None] = ContextVar("model_http_last_request", default=None)
 _client_lock = Lock()
 _pacers: dict[str, GatewayPacer] = {}
 
 
 @contextmanager
-def model_http_case(stage: str, sample_id: str):
+def model_http_case(stage: str, sample_id: str) -> Generator[None, None, None]:
     token = _case.set((stage, sample_id))
     try:
         yield
@@ -34,7 +40,7 @@ def model_http_case(stage: str, sample_id: str):
 
 
 @contextmanager
-def model_http_phase(phase: str):
+def model_http_phase(phase: str) -> Generator[None, None, None]:
     parent = _phase.get()
     token = _phase.set(f"{parent}.{phase}" if parent else phase)
     try:
@@ -52,15 +58,25 @@ class _Trace:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
 
-    def _append(self, event, sequence, *, event_ns=None, **fields):
+    def _append(
+        self, event: str, sequence: int | None, *, event_ns: int | None = None, **fields: Any
+    ) -> None:
         with self.path.open("a", encoding="utf-8") as output:
             output.write(json.dumps({
                 "session": self.session, "request": sequence, "event": event,
                 "monotonic_ns": event_ns if event_ns is not None else monotonic_ns(), **fields,
             }) + "\n")
 
-    def start(self, request, *, admitted_ns=None, pacing_wait_s=None, pacing_rpm=None):
-        stage, sample_id = _case.get()
+    def start(
+        self,
+        request: httpx2.Request,
+        *,
+        admitted_ns: int | None = None,
+        pacing_wait_s: float | None = None,
+        pacing_rpm: int | None = None,
+    ) -> int:
+        current = _case.get()
+        stage, sample_id = current if current is not None else (None, None)
         retry = request.headers.get("x-stainless-retry-count", "")
         with self.lock:
             self.count += 1
@@ -72,7 +88,7 @@ class _Trace:
             )
             return self.count
 
-    def event(self, event, sequence, **fields):
+    def event(self, event: str, sequence: int | None, **fields: Any) -> None:
         with self.lock:
             self._append(event, sequence, **fields)
 
@@ -82,7 +98,7 @@ def _trace(path: str) -> _Trace:
     return _Trace(Path(path))
 
 
-def _usage(response):
+def _usage(response: httpx2.Response) -> dict[str, int] | None:
     if not response.is_stream_consumed or "json" not in response.headers.get("content-type", ""):
         return None
     try:
@@ -99,7 +115,14 @@ def _usage(response):
 
 
 class _TracingClient(DefaultHttpxClient):
-    def __init__(self, trace: _Trace | None, timeout: float, *, pacer: GatewayPacer | None = None, **kwargs):
+    def __init__(
+        self,
+        trace: _Trace | None,
+        timeout: float,
+        *,
+        pacer: GatewayPacer | None = None,
+        **kwargs: Any,
+    ) -> None:
         self.trace = trace
         self.pacer = pacer
         super().__init__(
@@ -107,7 +130,7 @@ class _TracingClient(DefaultHttpxClient):
             **kwargs,
         )
 
-    def _start(self, request):
+    def _start(self, request: httpx2.Request) -> None:
         admitted_ns, pacing_wait = self.pacer.wait_for_request() if self.pacer is not None else (None, None)
         if self.trace is not None:
             _last.set(self.trace.start(
@@ -115,7 +138,7 @@ class _TracingClient(DefaultHttpxClient):
                 pacing_rpm=self.pacer.rpm if self.pacer is not None else None,
             ))
 
-    def _headers(self, response):
+    def _headers(self, response: httpx2.Response) -> None:
         cooldown = None
         if self.pacer is not None and response.status_code == 429:
             cooldown = self.pacer.on_rate_limit(response.headers)
@@ -127,7 +150,7 @@ class _TracingClient(DefaultHttpxClient):
                 pacing_cooldown_s=cooldown,
             )
 
-    def send(self, request, **kwargs):
+    def send(self, request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
         token = _last.set(None)
         try:
             response = super().send(request, **kwargs)
@@ -150,7 +173,7 @@ def _client(path: str | None, base_url: str, timeout: float, pacer: GatewayPacer
     return _TracingClient(_trace(path) if path else None, timeout, pacer=pacer, base_url=base_url)
 
 
-def model_http_client(base_url: str, timeout: float, *, rpm: int) -> dict:
+def model_http_client(base_url: str, timeout: float, *, rpm: int) -> dict[str, Any]:
     path = os.environ.get(TRACE_ENV)
     pacing = os.environ.get(PACING_ENV) == "1"
     if not path and not pacing:

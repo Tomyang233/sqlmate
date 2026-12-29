@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
@@ -137,7 +137,7 @@ def decision_record(decision: MemoryDecision | None) -> DecisionRecord | None:
     return DecisionRecord(**asdict(decision)) if decision is not None else None
 
 
-def _metrics(cases: list[Case], items: list[Item]) -> dict:
+def _metrics(cases: list[Case], items: list[Item]) -> dict[str, Any]:
     clear = [(case, item) for case, item in zip(cases, items, strict=True) if not case.should_ask]
     false_ids = [case.id for case, item in clear if item.clarification_turns]
     count = len(clear)
@@ -162,7 +162,7 @@ def _metrics(cases: list[Case], items: list[Item]) -> dict:
     }
 
 
-def summarize_pair(plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> dict:
+def summarize_pair(plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> dict[str, Any]:
     expected = [case.id for case in plan.cases]
     if any([item.id for item in arms[arm]] != expected for arm in ("off", "on")):
         raise ValueError("双臂须完整配对，并保持冻结题号顺序")
@@ -172,7 +172,7 @@ def summarize_pair(plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> di
                 raise ValueError("EX 通过须有执行终态和候选引用")
     off, on = arms["off"], arms["on"]
 
-    def group(indices: list[int]) -> dict:
+    def group(indices: list[int]) -> dict[str, Any]:
         cases = [plan.cases[i] for i in indices]
         baseline = [off[i] for i in indices]
         treatment = [on[i] for i in indices]
@@ -235,7 +235,7 @@ def summarize_pair(plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> di
     }
 
 
-def run_metadata(plan: Plan, arm: Arm, mode: Mode) -> dict:
+def run_metadata(plan: Plan, arm: Arm, mode: Mode) -> dict[str, Any]:
     configuration = {
         "dataset": {"split": "dev", "sha256": PLAN_SHA256, "sample_count": len(plan.cases)},
         "data_snapshot": {"version": plan.version, "orders": len(plan.orders)},
@@ -250,7 +250,7 @@ def run_metadata(plan: Plan, arm: Arm, mode: Mode) -> dict:
     }
 
 
-def write_pair(path: Path, plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> dict:
+def write_pair(path: Path, plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mode) -> dict[str, Any]:
     report = summarize_pair(plan, arms, mode=mode)
     path.mkdir(parents=True, exist_ok=False)
     for arm in ("off", "on"):
@@ -264,8 +264,8 @@ def write_pair(path: Path, plan: Plan, arms: dict[Arm, list[Item]], *, mode: Mod
     return report
 
 
-def _strict_json(source: str) -> dict:
-    def object_with_unique_keys(pairs: list[tuple[str, object]]) -> dict:
+def _strict_json(source: str) -> dict[str, Any]:
+    def object_with_unique_keys(pairs: list[tuple[str, object]]) -> dict[str, Any]:
         result = dict(pairs)
         if len(result) != len(pairs):
             raise ValueError("配对产物包含重复字段")
@@ -277,7 +277,7 @@ def _strict_json(source: str) -> dict:
     return parsed
 
 
-def verify_pair(path: Path) -> dict:
+def verify_pair(path: Path) -> dict[str, Any]:
     plan = load_plan()
     stored = _strict_json((path / "pair.json").read_text(encoding="utf-8"))
     mode = stored.get("mode")

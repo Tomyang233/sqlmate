@@ -14,6 +14,7 @@ from openai import OpenAI, OpenAIError
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
+from typing_extensions import LiteralString, cast
 
 from sqlmate.agent.knowledge_embeddings import DIMENSION, DISTANCE, IndexConfig, embed_texts
 from sqlmate.settings import PROJECT_ROOT, Settings
@@ -172,10 +173,14 @@ def main() -> None:
         parser.error("请通过环境变量注入 SQLMATE_KNOWLEDGE_DSN")
 
     try:
-        with psycopg.connect(dsn, autocommit=True, row_factory=dict_row, connect_timeout=5) as conn:
+        # 连接级 row_factory 需要显式绑定行类型，否则存根会把连接推断为 Connection[TupleRow]。
+        with psycopg.Connection[DictRow].connect(
+            dsn, autocommit=True, row_factory=dict_row, connect_timeout=5,
+        ) as conn:
             if args.command == "migrate":
                 with conn.transaction():
-                    conn.execute(MIGRATION.read_text(encoding="utf-8"))
+                    # 迁移脚本内容来自冻结文件，存根要求 LiteralString 才接受非参数化查询。
+                    conn.execute(cast(LiteralString, MIGRATION.read_text(encoding="utf-8")))
                 return
             if args.command == "status":
                 rows = conn.execute(

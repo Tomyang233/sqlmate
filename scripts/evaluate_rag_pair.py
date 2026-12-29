@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from scripts.calibrate_rag_threshold import calibrate
-from scripts.compare_runs import _validate_comparable, bootstrap_ex_diff, paired_counts
+from scripts.compare_runs import validate_comparable, bootstrap_ex_diff, paired_counts
 from sqlmate.agent.knowledge_context import KnowledgeLookup
 from sqlmate.agent.knowledge_retrieval import RetrievalConfig
-from sqlmate.evaluation.artifacts import _build_meta, sha256_file
+from sqlmate.evaluation.artifacts import build_meta, sha256_file
 from sqlmate.evaluation.dataset.dataset import load_samples
 from sqlmate.evaluation.runner import evaluate_file
 from sqlmate.settings import PROJECT_ROOT, SKIP_DOTENV_ENV, Settings, load_env_files
@@ -22,7 +22,9 @@ from sqlmate.settings import PROJECT_ROOT, SKIP_DOTENV_ENV, Settings, load_env_f
 DATASET = PROJECT_ROOT / "data/eval/dev.json"
 SNAPSHOT = PROJECT_ROOT / "data/knowledge/olist-2026-12-20.1.json"
 REFERENCE = PROJECT_ROOT / "artifacts/runs/20261213T210107_m2m3_dev140_deepseek-v4-flash-0731-w8a8_6873fa/run.json"
-RUN_OPTIONS = {"business_semantics": True, "clarify": True, "repair": True, "max_turns": 2, "max_repairs": 2}
+RUN_OPTIONS: dict[str, Any] = {
+    "business_semantics": True, "clarify": True, "repair": True, "max_turns": 2, "max_repairs": 2,
+}
 STAGES = ("m2m3", "v2-rag")
 N_DEV = 140
 V1_DEV_SHA256 = "b550cb086ed4547db5579d9244a58994799b32065f2661138c7c592e2e3fc4cc"
@@ -47,7 +49,7 @@ def freeze(settings: Settings, retrieval: RetrievalConfig = RetrievalConfig()) -
     if len(samples) != N_DEV or any(sample.split != "dev" for sample in samples):
         raise ValueError("配对计划只能使用完整 dev 140")
     reference = read_json(REFERENCE)
-    common = _build_meta(
+    common = build_meta(
         "preview", DATASET, N_DEV, STAGES[0], "dev", None, settings=settings, **RUN_OPTIONS
     )
     for key in ("clarify", "repair"):
@@ -95,7 +97,9 @@ def freeze(settings: Settings, retrieval: RetrievalConfig = RetrievalConfig()) -
     }
 
 
-def load_arm(path: Path, plan: dict, pair_id: str, stage: str) -> tuple[dict, dict]:
+def load_arm(
+    path: Path, plan: dict[str, Any], pair_id: str, stage: str,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     meta = read_json(path / "run.json")
     if meta.get("history") != "completed" or meta.get("stage") != stage or meta.get("rag_pair_id") != pair_id:
         raise ValueError(f"{stage} 未完成或不属于本配对计划")
@@ -146,7 +150,7 @@ def llm_error_items(items: dict[str, dict[str, Any]]) -> list[str]:
     return sorted(bad)
 
 
-def token_cost(item: dict) -> int | None:
+def token_cost(item: dict[str, Any]) -> int | None:
     detection = item.get("clarify", {}).get("detection")
     if detection is None or (detection.get("reason") or "").startswith(
         ("classifier_error:", "classifier_retry_error:", "candidate_generation_failed:")
@@ -171,7 +175,9 @@ def token_cost(item: dict) -> int | None:
     return total
 
 
-def inspect_trace(item: dict, refs: set[str], build_id: int) -> tuple[str, list[str], int, int]:
+def inspect_trace(
+    item: dict[str, Any], refs: set[str], build_id: int,
+) -> tuple[str, list[str], int, int]:
     statuses = set()
     issues = []
     citations = option_sources = 0
@@ -223,7 +229,7 @@ def report(directory: Path) -> bool:
     pair_id = sha256_file(freeze_path)
     base_meta, base = load_arm(directory / STAGES[0], plan, pair_id, STAGES[0])
     rag_meta, rag = load_arm(directory / STAGES[1], plan, pair_id, STAGES[1])
-    _validate_comparable(base_meta, rag_meta)
+    validate_comparable(base_meta, rag_meta)
     active = plan["knowledge"]["active_build"]
     if sha256_file(SNAPSHOT) != active["snapshot_sha256"]:
         raise ValueError("报告引用校验所需的冻结知识快照不一致")

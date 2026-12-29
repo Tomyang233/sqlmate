@@ -265,6 +265,11 @@ def evaluate_one_clarified(
     simulator = UserSimulator(sample)
     identity = sample.customer_unique_id if sample.scope == "customer" else None
     pred_cache: dict[str, SandboxResult] = {}
+    optional_kwargs: dict[str, Any] = {}
+    if knowledge_lookup is not None:
+        optional_kwargs["knowledge_lookup"] = knowledge_lookup
+    if planning_limits is not None:
+        optional_kwargs["planning_limits"] = planning_limits
 
     clarify_result = run_clarification(
         sample.question,
@@ -274,8 +279,7 @@ def evaluate_one_clarified(
         business_semantics=business_semantics,
         customer_unique_id=identity,
         max_turns=max_turns,
-        **({"knowledge_lookup": knowledge_lookup} if knowledge_lookup is not None else {}),
-        **({"planning_limits": planning_limits} if planning_limits is not None else {}),
+        **optional_kwargs,
     )
 
     item = clarify_result_to_eval_item(

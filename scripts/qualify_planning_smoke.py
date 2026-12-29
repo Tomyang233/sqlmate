@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from scripts.compare_runs import build_comparison
 from scripts.evaluate_planning_pair import RUN_OPTIONS, apply_frozen_fast_model, read_json
@@ -40,12 +41,14 @@ HINT_KINDS = {
 }
 
 
-def read_items(directory: Path) -> dict[str, dict]:
+def read_items(directory: Path) -> dict[str, dict[str, Any]]:
     rows = [json.loads(line) for line in (directory / "items.jsonl").read_text().splitlines() if line.strip()]
     return {row["sample"]["id"]: row for row in rows}
 
 
-def audit_row(record: dict, expected_rules: list[str], baseline: dict | None) -> dict:
+def audit_row(
+    record: dict[str, Any], expected_rules: list[str], baseline: dict[str, Any] | None,
+) -> dict[str, Any]:
     traces = [attempt["planning"] for attempt in record["attempts"]]
     first = traces[0]
     plan = first.get("probe_plan", {})
@@ -81,7 +84,7 @@ def audit_row(record: dict, expected_rules: list[str], baseline: dict | None) ->
     }
 
 
-def hint_stats(directory: Path) -> dict:
+def hint_stats(directory: Path) -> dict[str, Any]:
     kinds = collections.Counter()
     statuses = collections.Counter()
     for line in (directory / "items.jsonl").read_text(encoding="utf-8").splitlines():
@@ -138,7 +141,7 @@ def main() -> int:
         )
         references = read_items(BASELINE_SMOKE)
         rows = []
-        for folder, key, expected in (
+        for folder, _key, expected in (
             ("smoke", "smoke", SMOKE_EXPECTED),
             ("diagnostics", "diagnostics_first_turn", DIAGNOSTICS_EXPECTED),
         ):

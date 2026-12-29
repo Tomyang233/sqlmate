@@ -73,7 +73,7 @@ class DemoIdentity:
     """维护者签发端与服务端校验端共用的演示身份组件。"""
 
     def __init__(self, *, key: bytes, bindings_path: Path, customer_pool_path: Path) -> None:
-        if not isinstance(key, bytes) or len(key) < 32:
+        if len(key) < 32:
             raise ValueError("演示身份需要至少 32 字节的随机密钥")
         self._key = key
         self._bindings_path = bindings_path
