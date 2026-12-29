@@ -31,6 +31,9 @@ def paired_artifacts(tmp_path, monkeypatch):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
+    # 旧计划未声明 transport_override，报告会回读 v1 参考配置。
+    reference = write("reference/run.json", {"model": {"name": "model", "max_retries": 3}})
+    monkeypatch.setattr(pair, "REFERENCE", reference)
     plan_file = write("pair-plan.json", plan)
     for stage in pair.STAGES:
         candidate = stage == "v2-rag"
@@ -246,13 +249,8 @@ def test_report_states_transport_override(paired_artifacts: Any) -> None:
     assert "传输层重试策略与 v1 参考的差异：max_retries 3 → 6" in report
 
 
-def test_report_infers_transport_override_for_legacy_plan(
-    paired_artifacts: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
+def test_report_infers_transport_override_for_legacy_plan(paired_artifacts: Any) -> None:
     """旧计划没写豁免声明时，报告仍要如实标出 3 → 6。"""
-    reference = tmp_path / "reference.json"
-    reference.write_text(json.dumps({"model": {"max_retries": 3}}), encoding="utf-8")
-    monkeypatch.setattr(pair, "REFERENCE", reference)
     pair.report(paired_artifacts)
     report = (paired_artifacts / "rag-pair-report.md").read_text()
     assert "传输层重试策略与 v1 参考的差异：max_retries 3 → 6" in report
