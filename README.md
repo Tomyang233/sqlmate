@@ -212,4 +212,4 @@ uv run python scripts/build_demo_db.py --target-dsn "postgresql://..."
 - [v2 计划](docs/v2-plan.md) · [v2.3 Memory 历史](docs/history/v2_3.md)
 - [在线 API 契约](docs/architecture/api-contract.md)（端点 / SSE 事件 / 错误码 / 会话状态机）
 - [数据与数据库](docs/data.md) · [评测协议](docs/evaluation.md) · [部署手册](docs/deployment.md)
-- [决策记录](docs/decisions.md)
+- [决策记录](docs/decisions.md) · [AI 协作工作流](docs/ai-dev-workflow.md)
