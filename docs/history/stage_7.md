@@ -66,6 +66,18 @@ EX 计分规则。
    （原地址返回 530）、`docker compose down` 完成，数据卷 `sqlmate_pgdata` 保留，
    下次 `docker compose up -d` 可直接复用。
 
+### 发布工作流修复与远程验收
+
+2026-12-29 · 阶段 7.1 补充归档。远程结果依据维护者回传的 GitHub Actions 日志和验收脚本输出。
+
+- [已验] `840a933` 修复干净检出时 3 个 RAG 配对报告测试找不到 v1 参考产物的问题。测试夹具在临时目录生成参考配置，干净快照专项 13 项通过，[CI 52435012287](https://github.com/Tomyang233/sqlmate/actions/runs/52435012287) 后端检查通过。
+- [已验] 前端独立 CI `457883717` 已启用，核查时最近三次 main 推送均通过。`57cf6b9` 将后端仓的跨仓检查改为仅在配置 `FRONTEND_REPOSITORY` 时运行，升级到 checkout v6、setup-uv v7、setup-node v6。远程 CI 通过，Node.js 20 弃用和前端仓未配置警告均已消除。
+- [已验] GHCR 拒绝写入 API 镜像（`permission_denied: write_package`）。为 `Tomyang233/sqlmate` 配置该包的 Actions Write 权限后，[CD 52437410602](https://github.com/Tomyang233/sqlmate/actions/runs/52437410602) 重跑成功，发布了 API 镜像，跳过 Web 镜像和 SSH 部署。该轮仍有 Node.js 20 弃用和 SSH 配置不完整警告。
+- [已验] `fe22c27` 将 CD 升级到 checkout v6、setup-buildx-action v4、login-action v4、build-push-action v7。手动发布时默认关闭 SSH。仅发布 API 时保留 Web 镜像和容器，回滚按实际记录的镜像执行。前端发布失败会阻止 SSH 部署。
+- [已验] 本地使用项目虚拟环境、独立测试目录、10 ms 事件循环轮询上限和 0.2 秒连接池等待上限，避开本机 socketpair 发送限制。两次 CI 修复各有 1153 项通过。CD 修复后 1156 项通过，含 3 项模拟发布与回滚测试。各轮均有 28 项条件跳过、1 条依赖弃用警告，Pyright 0 错误、0 警告。
+- [已验] 最终验收提交 [`fe22c2781e0813b1f43c09cb8b6af9440f73e4f0`](https://github.com/Tomyang233/sqlmate/commit/fe22c2781e0813b1f43c09cb8b6af9440f73e4f0) 的 [CI 52441607832](https://github.com/Tomyang233/sqlmate/actions/runs/52441607832) 和手动 CD 均通过。API 镜像成功推送至 GHCR，`deploy_ssh=false`，SSH 任务按预期跳过。此前两条 CD 警告均未再出现。维护者回传的最终摘要未列出本轮 CD 运行编号。
+- [妥协] 生产服务器 SSH 部署和回滚尚未实测。远程验收仅覆盖镜像发布与 SSH 跳过路径，生产服务更新、健康检查及回滚恢复仍待实机验证。操作见[服务器更新与回滚](../deployment.md#服务器更新与回滚)。
+
 ## 7.2 可观测性
 
 1. **结构化日志 + request_id** [已验等价于单测 / 本地接口]：新增

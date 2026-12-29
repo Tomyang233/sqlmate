@@ -6,6 +6,8 @@
 
 v2.4 · 已收口。本地 Qwen 在三档并发的 TTFT 中位数与 P95 均低于学校网关 DeepSeek。并发 2 的网关端到端 P95 更低、成功 QPS 更高。保留网关一次超时。驱动修复后本地复跑补采的 GPU 1 峰值在三档均为 9536 MiB，网关显存不可用。结论限于本次两套端到端服务配置。[对照报告与复验命令](../experiments/v2_vllm/v2-vllm-report.md)
 
+阶段 7.1 · CI/CD 修复已收口（2026-12-29）。[已验] 提交 `fe22c27` 的 CI 和手动 CD 均通过，API 镜像已发布到 GHCR。SSH 按默认设置跳过，Node.js 20 弃用和 SSH 配置不完整两条警告均已消除。见[远程验收记录](history/stage_7.md#发布工作流修复与远程验收)。
+
 阶段 8.1 · v1 已归档，交付与最终评测见 [阶段 8 历史](history/stage_8.md)。
 v2.2 · **Planning 默认关闭，不与 RAG 组合开启**。[v6 dev 140 双臂配对](../artifacts/runs/v2-planning-retest-v6/planning-pair-report.md)是当前最新有效结果，九项门通过六项；总体 EX 不退、总 token 和端到端墙钟 P95 三项未通过。工具、共享预算、回退、轨迹与离线回放仍按[工具契约](planning-tools.md)保留。已完成[残差与工具必要性复核](history/v2_2.md#v6-残差与工具必要性复核2026-12-28收口)：8 题对转错均为语义口径，模型主动工具调用为 0，故停止 v7 解耦迭代，方案标为[已评估·暂缓](evaluations/planning-pacing-decoupling-plan.md)。
 
@@ -21,9 +23,6 @@ v2.1 · RAG 已收口（2026-12-21）。原始有效配对在 `artifacts/runs/v2
 - **dev 140**：五项门全部通过。终态 EX 从 125/140（89.29%）升至 132/140（94.29%），错转对 7 题、对转错 0 题，配对 95% CI 为 +1.43 至 +8.57 pp。首轮口径类错误 18 → 13。68 条生成引用及 12 个带来源的澄清选项无引用或轨迹问题。总 token +4.02%（上限 20%），单题墙钟 P95 50.227s → 48.204s（−4.03%，上限 +25%）。命中 108、未命中 32、故障回退 0。
 - **原始 RAG 转对题**：保留 1/3。新配对中 `ambiguous_006` 仍错转对，`ambiguous_014`、`clear_106` 两臂均错。
 - **测试验证**：本机 `uv run pytest` 除 28 个条件跳过用例外均通过。 默认阈值固化后，本环境回归 773 项通过、28 项条件跳过、46 项 TestClient 用例因 socket 限制临时排除。真实 smoke 中业务库连接不可用且缺少模型凭据，未发起模型调用。
-- [已验] CI 排查时，干净检出缺少被忽略的 v1 参考产物，导致 3 个 RAG 配对报告测试失败。夹具改用临时参考配置后，干净快照专项 13 项通过。项目虚拟环境中 Pyright 0 错误、0 警告，完整 pytest 1153 通过、28 条件跳过、1 条依赖弃用警告。因本机禁止 socketpair 发送，复验使用独立临时目录、事件循环最长 10 ms 轮询及 0.2 秒连接池等待上限，仅对测试进程生效。用户提供的 GitHub 运行记录显示，提交 `840a933` 对应的 [CI 52435012287](https://github.com/Tomyang233/sqlmate/actions/runs/52435012287) 后端检查通过。
-- [已验] 用户提供的前端 CI 记录显示，工作流 `457883717` 已启用，最近三次 main 推送均通过。后端 CI 将跨仓检查改为按任务跳过，升级到 checkout v6、setup-uv v7、setup-node v6。工作流结构校验通过，按上述本地条件复跑 pytest 和 Pyright 结果相同。用户确认升级后的 CI 通过，两条原警告均未出现。
-- [已验] CD `52437410602` 在 GHCR 授权修正后成功发布 API，未发布前端或执行 SSH。后续 CD 改为手动勾选 SSH，按发布结果更新和回滚对应服务。模拟部署测试 3 项通过，沿用上述本地测试条件，pytest 1156 通过、28 跳过、1 条依赖警告，Pyright 0 错误、0 警告。新版工作流、生产 SSH 和回滚尚未实跑。
 
 ## 下一步
 
@@ -52,6 +51,7 @@ Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md
 
 ## 已知问题
 
+- 阶段 7.1 · [妥协] 生产服务器 SSH 部署和回滚尚未实测。本轮未更新生产服务，部署后健康检查与回滚恢复仍待实机验证。
 - v2.2 复验第二轮（`artifacts/runs/v2-planning-retest-current/`）判为无效：12/140 条
   `planning_time_budget`/`tool_timeout`（单次调用卡满 45s、0 token），另有 16 道语义对转错，
   其中 13 道把月粒度 `date_trunc` 写成 `::date`。判定与修复见
@@ -81,6 +81,7 @@ Web 模块已按 [演示与偏好、在线会话、结果呈现](architecture.md
 
 ## 历史与协议入口
 
+- 阶段 7.1：[CI/CD 修复与远程验收](history/stage_7.md#发布工作流修复与远程验收) · [手动发布](deployment.md#手动发布) · [服务器更新与回滚](deployment.md#服务器更新与回滚)
 - v2 历史：[v2.1 RAG](history/v2_1.md) · [v2.2 Planning](history/v2_2.md) · [v2.3 Memory](history/v2_3.md) · [v2.4 推理侧实证](history/v2_4.md)
 - v2.4 实证：[双端冻结协议](../experiments/v2_vllm/v2-vllm-workload.md) · [服务侧对照报告](../experiments/v2_vllm/v2-vllm-report.md)
 - v1 历史：[阶段 0](history/stage_0.md) · [阶段 1](history/stage_1.md) ·
